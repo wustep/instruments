@@ -119,6 +119,28 @@ describe('MIDI file reader', () => {
     expect(parseMidi(bytes.buffer as ArrayBuffer).lines[0].program).toBe(73);
   });
 
+  for (const cc of [120, 123]) {
+    it(`CC${cc} ends overlapping notes across tracks on just its channel`, () => {
+      const bytes = smf(480, [
+        [[0, 0xb0, 64, 127], [480, 0xb0, cc, 0]],
+        [[0, 0x90, 72, 80], [120, 0x90, 72, 90]],
+        [[0, 0x90, 60, 80], [0, 0x91, 67, 90], [960, 0x81, 67, 0]],
+      ]);
+      const { events } = parseMidi(bytes.buffer as ArrayBuffer);
+      expect(events.filter(e => e.kind === 'off').map(e => [e.midi, e.t])).toEqual([
+        [72, 0.5], [72, 0.5], [60, 0.5], [67, 1],
+      ]);
+      expect(events.filter(e => e.kind === 'pedal' && !e.value)).toHaveLength(cc === 120 ? 2 : 0);
+    });
+  }
+
+  it('a channel release keeps a same-tick tap paired and spares the following strike', () => {
+    const bytes = smf(480, [[[0, 0x90, 60, 90], [0, 0xb0, 123, 0], [0, 0x90, 60, 80], [480, 0x80, 60, 0]]]);
+    const { events } = parseMidi(bytes.buffer as ArrayBuffer);
+    expect(events.map(e => [e.kind, e.t])).toEqual([['on', 0], ['on', 0], ['off', 0], ['off', 0.5]]);
+    expect(events[2]).toMatchObject({ tap: true });
+  });
+
   it('rejects files that are not MIDI', () => {
     expect(() => parseMidi(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]).buffer)).toThrow();
   });

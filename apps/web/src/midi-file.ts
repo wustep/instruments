@@ -132,7 +132,7 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
   const ppq = division & 0x7fff;
   const smpteTps = smpte ? -((division >> 8) - 256 || -25) * (division & 0xff) : 0;
 
-  type Raw = { tick: number; order: number; key: number; ev: { kind: 'on' | 'off' | 'tap' | 'pedal' | 'cc' | 'tempo' | 'bar'; a: number; b: number } };
+  type Raw = { tick: number; order: number; key: number; ev: { kind: 'on' | 'off' | 'tap' | 'release' | 'pedal' | 'cc' | 'tempo' | 'bar'; a: number; b: number } };
   const raw: Raw[] = [];
   const names: string[] = [];
   const insts: string[] = [];
@@ -158,8 +158,6 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
     }
     let tick = 0;
     let status = 0;
-    // Pair in file order before sorting releases ahead of re-strikes.
-    const starts = new Map<number, number[]>();
     const vlq = () => {
       let v = 0;
       for (let i = 0; i < 4 && p < end; i++) {
@@ -208,14 +206,11 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
       if (ch === 9) continue;
       const key = tr * 16 + ch;
       if (type === 0x90 && d2 > 0) {
-        const pitch = ch * 128 + d1;
-        const q = starts.get(pitch);
-        if (q) q.push(tick);
-        else starts.set(pitch, [tick]);
         raw.push({ tick, order: order++, key, ev: { kind: 'on', a: d1, b: d2 } });
       } else if (type === 0x80 || type === 0x90) {
-        const tap = starts.get(ch * 128 + d1)?.shift() === tick;
-        raw.push({ tick, order: order++, key, ev: { kind: tap ? 'tap' : 'off', a: d1, b: 0 } });
+        raw.push({ tick, order: order++, key, ev: { kind: 'off', a: d1, b: 0 } });
+      } else if (type === 0xb0 && (d1 === 120 || d1 === 123)) {
+        raw.push({ tick, order: order++, key, ev: { kind: 'release', a: d1, b: 0 } });
       } else if (type === 0xb0 && (d1 === 64 || d1 === 66 || d1 === 67)) raw.push({ tick, order: order++, key, ev: { kind: 'pedal', a: d1, b: d2 } });
       else if (type === 0xb0 && (d1 === 1 || d1 === 7 || d1 === 11)) raw.push({ tick, order: order++, key, ev: { kind: 'cc', a: d1, b: d2 } });
       // reset all controllers: expression back to full, the mod wheel to rest (the volume stays)
@@ -241,17 +236,42 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
       t = m < meters.length && meters[m][0] < next ? meters[m][0] : next;
     }
   }
+  // Pair in time and file order, before sorting releases ahead of
+  // re-strikes. A channel-wide release may be in another track.
+  const starts = new Map<number, number[]>();
+  raw.sort((x, y) => x.tick - y.tick || x.order - y.order);
+  const ends: Raw[] = [];
+  for (const { tick, order, key, ev } of raw) {
+    const pitch = key * 128 + ev.a;
+    if (ev.kind === 'on') {
+      const q = starts.get(pitch);
+      if (q) q.push(tick);
+      else starts.set(pitch, [tick]);
+    } else if (ev.kind === 'off') {
+      const q = starts.get(pitch);
+      if (q?.shift() === tick) ev.kind = 'tap';
+      if (!q?.length) starts.delete(pitch);
+    } else if (ev.kind === 'release') {
+      for (const [p, q] of starts) {
+        const lineKey = Math.floor(p / 128);
+        if (lineKey % 16 !== key % 16) continue;
+        for (const start of q) ends.push({ tick, order, key: lineKey, ev: { kind: start === tick ? 'tap' : 'off', a: p % 128, b: 0 } });
+        starts.delete(p);
+      }
+    }
+  }
+  for (const end of ends) raw.push(end);
   // same tick: tempo first, then note-offs (a repeated note re-strikes), then the rest
-  const rank = { tempo: 0, bar: 1, off: 2, pedal: 3, cc: 4, on: 5, tap: 6 } as const;
+  const rank = { tempo: 0, bar: 1, off: 2, release: 3, pedal: 3, cc: 4, on: 5, tap: 6 } as const;
   raw.sort((x, y) => x.tick - y.tick || rank[x.ev.kind] - rank[y.ev.kind] || x.order - y.order);
 
   // the lines, in the order of their tracks and channels (a file's own score order)
   const keys = [...new Set(raw.filter((r) => r.ev.kind === 'on').map((r) => r.key))].sort((a, b) => a - b);
   const lineOf = new Map(keys.map((k, i) => [k, i]));
   /** a controller's lines: its own, or (a track with no notes on its channel) every line on that channel */
-  const ccLines = (key: number): (number | undefined)[] => {
+  const ccLines = (key: number, all = false): (number | undefined)[] => {
     const own = lineOf.get(key);
-    if (own !== undefined) return [own];
+    if (!all && own !== undefined) return [own];
     const same = keys.flatMap((k, i) => (k % 16 === key % 16 ? [i] : []));
     return same.length ? same : [undefined];
   };
@@ -321,12 +341,16 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
         s.held.set(e.a, h - 1);
         level(s, sec, s.n - 1);
       }
-    } else for (const l of ccLines(r.key)) {
+    } else if (e.kind === 'release' && e.a === 123) {
+      // Its note ends are already in the list. Keep the pedals down.
+      continue;
+    } else for (const l of ccLines(r.key, e.kind === 'release')) {
       // CC121 lifts the pedals. Emit only real releases so a trailing reset
       // with no pedal down doesn't extend the duration of the music.
       for (const cc of [64, 66, 67] as const) {
         const key = `${r.key % 16}:${l}:${cc}`;
-        if (e.a !== cc && !(e.a === 121 && downPedals.has(key))) continue;
+        const lift = e.a === 121 || (e.a === 120 && cc !== 67);
+        if (e.a !== cc && !(lift && downPedals.has(key))) continue;
         if (e.b) downPedals.add(key);
         else downPedals.delete(key);
         events.push({ t: sec, kind: 'pedal', cc, value: e.b / 127, line: l });
