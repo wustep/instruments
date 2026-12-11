@@ -23,3 +23,21 @@ it('a flute played from the keys stays in the third register at forte', () => {
   expect(Math.abs(strongest('flute', 48000, 90, 118))).toBeLessThan(50);
   expect(Math.abs(strongest('flute', 96000, 87, 105))).toBeLessThan(50);
 });
+
+it('the violin’s top stopped notes at forte track the 44.1 kHz pitch at half rate', () => {
+  for (const m of [98, 100]) {
+    const ref = strongest('violin', 44100, m, 118);
+    expect(Math.abs(ref)).toBeLessThan(8);
+    expect(Math.abs(strongest('violin', 22050, m, 118) - ref)).toBeLessThan(1);
+  }
+});
+
+it('an upper violin desk stays in register even with a hard bow', () => {
+  const { left } = renderInstrument({
+    instrument: 'violin', player: 7, sampleRate: 44100, duration: 1.3,
+    events: [{ time: 0.07, event: { type: 'noteOn', midi: 100, velocity: 127 } }],
+  });
+  const { mag, binHz } = spectrum(left, 44100, 19404, 35280, 65536, 'hann');
+  const peak = mag.indexOf(Math.max(...mag)) * binHz;
+  expect(Math.abs(1200 * Math.log2(peak / 440) - 3100)).toBeLessThan(40);
+});
