@@ -1232,8 +1232,20 @@ export class BowedCore implements InstrumentCore {
             // the change of bow of a joined note; a short note speaks within a share of its length
             const base = this.design.attackTau ? this.design.attackTau[0] * Math.pow(this.design.attackTau[1] / this.design.attackTau[0], clamp((ev.velocity - 1) / 126, 0, 1)) : 0.045;
             let tau = this.joined ? Math.min(base, P.turn) : base;
+            // An isolated sustained violin entry has time to gather bow speed.
+            // Iowa MIS (scripts/judge-tone.ts): pp takes over twice as long to
+            // rise as ff. Keep the quick response for a run or change of bow.
+            if (!this.joined && this.design.id === 'violin') {
+              const duration = (seen.off - seen.on) / this.fs;
+              const rise = 0.24 - 0.15 * clamp((ev.velocity - 30) / 82, 0, 1);
+              // A very short delay line can slip onto a different period
+              // with a slow start (22.05 kHz, high E string). Keep its attack.
+              const samples = this.fs / et(ev.midi);
+              const room = clamp((samples - 12) / 4, 0, 1);
+              tau += (rise - tau) * room * clamp((duration - 0.35) / 0.85, 0, 1);
+            }
             tau = Math.min(tau, Math.max(P.speakMin, (P.speak * (seen.off - seen.on)) / this.fs));
-            if (tau < base) s.tauP = base + (tau - base) * hu;
+            if (tau !== base) s.tauP = base + (tau - base) * hu;
           } else if (was > s.def.open && ev.midi > s.def.open && Math.abs(was - ev.midi) >= P.shift.from) {
             // a shift under the bow: the finger travels there
             s.slide = 100 * (was - ev.midi);
@@ -2072,6 +2084,16 @@ export class BowedCore implements InstrumentCore {
         const wdp = wd ? wd.vibDepth : hw * VIB_HAND.depth;
         s.vibPhase += 2 * Math.PI * s.vibRate * (wr ? 1 + wr * s.wv[0] : 1) * dt;
         cents = vibDepth * ramp * Math.sin(s.vibPhase) * (wdp ? Math.max(0, 1 + wdp * s.wv[1]) : 1);
+        // Iowa MIS: most double bass stops have little pitch swing.
+        // Leave room for a wider hand at forte and for the wheel.
+        if (!h && s.offAt >= 0 && this.modwheel < 0 && this.design.id === 'bass') {
+          const weight = clamp((s.velocity - 30) / 82, 0, 1);
+          const scale = 0.22 + 0.45 * weight ** 3;
+          // Leave short strokes alone. Narrowing them can change the
+          // string's speaking regime at the next bow change.
+          const sustain = clamp(((s.offAt - s.startedAt) / fs - 1.2) / 0.6, 0, 1);
+          cents *= 1 + (scale - 1) * sustain * clamp(this.params.human ?? 1, 0, 1);
+        }
         // (the hand as it vibrates now: the latest note's)
         if (s.startedAt >= lhFrom) {
           lhFrom = s.startedAt;

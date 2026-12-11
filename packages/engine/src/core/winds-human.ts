@@ -179,6 +179,8 @@ export class WindPlayer {
   private heldFor = -1;
   /** the note now sounding was told of ahead (a file's), and its release's factor once it is let go */
   private told = false;
+  /** How much of a sustained tone the score allows. The quick attack and a key in the hand keep their own air. */
+  longTone = 0;
   private relF = 1;
   /** the output's two gains (the fundamental's part, the rest), as the last block ended and as this one
    *  ends; the split's filter (a band-pass at the note) and each channel's state */
@@ -211,6 +213,7 @@ export class WindPlayer {
     this.noteAt = frame;
     this.heldFor = -1;
     this.told = len < Infinity;
+    this.longTone = this.told ? 1 - quickness(len) : 0;
     const e = this.spec.vibrato?.entry;
     if (e) {
       const whole = (len - e.len[0]) / (e.len[1] - e.len[0]);
@@ -244,8 +247,9 @@ export class WindPlayer {
 
   /** The block's control step, `dt` s: the walks, the vibrato, the pitch and the output's gains to reach by
    *  the block's end. `v01` the dynamic (velocity / 127), `vibEnv` the vibrato's entry over the breath (0 … 1),
-   *  `vibScale` the `vibrato` parameter over the instrument's default. */
-  step(dt: number, v01: number, vibEnv: number, vibScale: number): void {
+   *  `vibScale` the `vibrato` parameter over the instrument's default. Optional
+   *  changes of colour in dB ride the same sample ramps as the breath. */
+  step(dt: number, v01: number, vibEnv: number, vibScale: number, fundDb = 0, upperDb = 0): void {
     const H = this.H;
     const s = this.spec;
     const h = this.hum;
@@ -301,8 +305,8 @@ export class WindPlayer {
     this.cents = cents;
     this.gF0 = this.gF;
     this.gU0 = this.gU;
-    this.gF = Math.pow(10, dB / 20);
-    this.gU = Math.pow(10, dBu / 20);
+    this.gF = Math.pow(10, (dB + fundDb) / 20);
+    this.gU = Math.pow(10, (dBu + upperDb) / 20);
   }
 
   /** the tube's length for the pitch now (a factor on a delay: shorter, sharper) */

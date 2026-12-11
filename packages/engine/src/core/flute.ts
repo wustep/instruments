@@ -629,9 +629,14 @@ export class FluteCore implements InstrumentCore {
       this.lick.reset();
       // a note known to be short is tongued to speak within a share of its length (mono.ts): the breath
       // is there sooner, the jet pushed harder and aimed sharper for longer. A note of unknown length (a
-      // key in the hand) gets the long tone's attack the recordings were fitted on (quick = 1)
-      const quick = quickness(a.len);
-      this.attackTau = quickRise(0.06 - 0.035 * v, a.len);
+      // key in the hand) normally gets the long tone’s attack. The lowest soft notes need
+      // some of the short note’s support from silence too. Iowa C4–B4 pp takes about
+      // 0.17 s to rise (median), here C4 was still 25 dB down after half a second.
+      const low = clamp((72 - m) / 12, 0, 1);
+      const soft = clamp((80 - vel) / 52, 0, 1);
+      const support = fresh ? this.pl.H * low * soft * 0.75 : 0;
+      const quick = Math.max(quickness(a.len), support);
+      this.attackTau = quickRise((0.06 - 0.035 * v) * (1 - 0.6 * support), a.len);
       this.chiff = 0.6 + 0.8 * v;
       // tonguing: when the tongue lets the breath go, the jet's front sweeps across the
       // edge once, a coherent push that seeds the tube's resonance (without it the
@@ -822,8 +827,14 @@ export class FluteCore implements InstrumentCore {
     const vibEnv = clamp((age - 0.3) / 0.4, 0, 1);
     let vibShape = Math.sin(this.vibPhase);
     if (H > 0) {
-      // the player's vibrato (no cycle like the last), the pitch's wander, the breath's level
-      this.pl.step(dt, v01, vibEnv, P.vibrato / FLUTE_VIBRATO);
+      // Iowa C4–B4: at pp the second harmonic is ~14 dB below the first, at ff
+      // they are peers. The unassisted jet gives ~14 dB at both. Use the same
+      // split as breath vibrato, easing out towards the second register.
+      const color = H * clamp((74 - this.note) / 5, 0, 1) * clamp((127 * v01 - 30) / 82, 0, 1);
+      // Let the sharper tongued attack subside before bringing up the
+      // upper partials. Otherwise a fast change can accent the next note.
+      const upper = 6 * color * (1 - Math.exp(-sinceOn / 0.12));
+      this.pl.step(dt, v01, vibEnv, P.vibrato / FLUTE_VIBRATO, -4 * color, upper);
       vibShape = this.pl.shape;
     }
     // (the player's vibrato is each note's own, FLUTE_HUMAN's entry: pl.env; the model's, the breath's)
@@ -863,7 +874,11 @@ export class FluteCore implements InstrumentCore {
       const sounding = this.level / (tubeFull(this.note) * Math.pow(velScale * this.expression * Math.min(1.6, P.breath), AIM_POW));
       if (sounding * (1 + aim) > 1) aim = Math.max(0, 1 / sounding - 1);
     }
-    const jk = this.jetK * (1 + aim);
+    // At 96 kHz even the initial push cannot sustain the slowest jets (C4
+    // pp decays back into breath). Narrow the opening as at the top of the
+    // range. Taper back to the measured jet gain by A4 and at 48 kHz.
+    const extra = H * clamp((fs - 48000) / 48000, 0, 1) * clamp((69 - this.note) / 9, 0, 1);
+    const jk = this.jetK * (1 + aim) * (1 + 0.22 * extra);
     const vortex = V.vortex;
     const dqScale = fs / (2 * Math.PI * 1000);
     this.chiff *= Math.exp(-dt / 0.035);

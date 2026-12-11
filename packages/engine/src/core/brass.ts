@@ -341,7 +341,11 @@ export class TrumpetCore implements InstrumentCore {
     const hu = TRUMPET_HUMAN;
     const fg = trumpetFingering(m);
     if (m !== this.note || !(this.pTarget > 0)) this.placeRaw = hu.place * this.hum.near();
-    this.place = H * (this.placeRaw + Math.min(hu.valveMax, hu.valve * valveSharp(fg.valves)) + hu.partial * partialCents(fg.partial));
+    // At 22.05 kHz the lip and bore run flat, most on the second
+    // resonance. Lip up part of the measured drop (about 68 cents
+    // divided by the partial), leaving room for sharp valve combinations.
+    const centre = this.fs === 22050 ? 64 / fg.partial - 4 : 0;
+    this.place = H * (centre + this.placeRaw + Math.min(hu.valveMax, hu.valve * valveSharp(fg.valves)) + hu.partial * partialCents(fg.partial));
     if (!tongued) return;
     const A = H * (1 - quickness(len));
     const j = H * hu.vel * this.hum.near();

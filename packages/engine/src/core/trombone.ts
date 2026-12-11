@@ -1363,7 +1363,16 @@ export class TromboneCore implements InstrumentCore {
       // (the support a new tongued note takes comes up within the tongue's stroke: nothing steps under a tone)
       const breath = (1 + this.velJit) * (1 - H * (hu.sag * (1 - Math.exp(-Math.max(0, age - hu.sagAfter) / hu.sagTau)) - hu.drift * this.drift));
       this.breathNow += (breath - this.breathNow) * (1 - Math.exp(-dt / 0.03));
-      off = Math.pow(2, (H * (hu.wander * this.wander + hu.slow * this.slowRaw)) / 1200);
+      // The tenor's low second partial flattens as pressure rises. Measured
+      // against the v70 tuning (scripts/tone-survey.ts), B1 falls about 17
+      // cents from pp to ff, the effect gone by F♯2. Bring the hand and lips
+      // back together, through the usual slide travel and lip time constants.
+      let correction = 0;
+      if (this.size === 'tenor' && this.note > 34 && this.note < 42) {
+        const v = clamp(this.velocity + this.dyn, 28, 127);
+        correction = (42 - this.note) * (v * v - 4900) / 6400;
+      }
+      off = Math.pow(2, (H * (hu.wander * this.wander + hu.slow * this.slowRaw + correction)) / 1200);
     } else this.breathNow = 1;
     const v01 = this.dyn ? clamp(this.velocity + this.dyn, 1, 127) / 127 : this.velocity / 127;
     const vc = Math.pow(v01, V.gammaCurve);
