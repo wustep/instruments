@@ -19,3 +19,9 @@ The clip plays MIDI 48, 54 and 57 at velocity 118. Across all 22 drums' pitches 
 [Before](trumpet-pitch-before.mp3) · [After](trumpet-pitch-after.mp3) · [Spectrum](trumpet-pitch.png)
 
 The clip plays MIDI 52, 55 and 58 at velocity 80. The 96 kHz tuning table uses the harmonic sum in `scripts/tune-trumpet.ts`, starting with the original table and measuring three single passes in separate processes at 96 kHz with 131072 FFT points. Dry v80 RMS error fell from 33.2 cents to 0.2 by the third pass. With the player and room on, velocities 28, 72 and 118 across 35 pitches, the strongest harmonic was over 50 cents out on 22 of 105 notes before and zero after. Median absolute error fell from 28.7 to 7.0 cents. No other rate uses this table.
+
+## Short violin string at 22.05 kHz
+
+[Before](violin-pitch-before.mp3) · [After](violin-pitch-after.mp3) · [Spectrum](violin-pitch.png)
+
+MIDI 98 and 100 at velocity 118. With the same 2× processing already used for the flute, the worst error of the strongest partial over 138 isolated violin notes at 22.05 kHz falls from 285.8 to 23.7 cents. The shortest string also failed at 24, 28 and 32 kHz. The violin above 32 kHz and the other strings use their existing paths.

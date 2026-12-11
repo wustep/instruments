@@ -51,7 +51,12 @@ export function createCore(opts: InstrumentOptions): InstrumentCore & { process:
 function makeCore(opts: InstrumentOptions): InstrumentCore & { process: PianoCore['process'] } {
   const id = opts.instrument ?? 'piano';
   switch (id) {
-    case 'violin':
+    case 'violin': {
+      // At 22.05–32 kHz the shortest stopped string can settle over two
+      // semitones flat under a hard bow. Give it the longer delay line.
+      const make = (rate: number) => new BowedCore({ sampleRate: rate, instrument: id, params: opts.params as Partial<BowedParams>, dry: opts.dry, player: opts.player });
+      return opts.sampleRate <= 32000 ? oversampled(make, opts.sampleRate) : make(opts.sampleRate);
+    }
     case 'viola':
     case 'cello':
     case 'bass':
