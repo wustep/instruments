@@ -13,3 +13,9 @@ MIDI 76 at velocity 108 through the worklet, Stop at block 86 (128 frames each).
 [Before](timpani-before.mp3) · [After](timpani-after.mp3) · [Spectrum](timpani.png)
 
 The clip plays MIDI 48, 54 and 57 at velocity 118. Across all 22 drums' pitches at that velocity the largest contact force fell from 2238 to 139 N. At velocity 127 it went from 4058 to 190 N, matching 44.1 kHz. The hardest rebound went from 3.03 to 0.56 times the incoming speed. The model, fitted voicing and all rates at or above 32 kHz are unchanged.
+
+## Trumpet at 96 kHz
+
+[Before](trumpet-pitch-before.mp3) · [After](trumpet-pitch-after.mp3) · [Spectrum](trumpet-pitch.png)
+
+The clip plays MIDI 52, 55 and 58 at velocity 80. The 96 kHz tuning table uses the harmonic sum in `scripts/tune-trumpet.ts`, starting with the original table and measuring three single passes in separate processes at 96 kHz with 131072 FFT points. Dry v80 RMS error fell from 33.2 cents to 0.2 by the third pass. With the player and room on, velocities 28, 72 and 118 across 35 pitches, the strongest harmonic was over 50 cents out on 22 of 105 notes before and zero after. Median absolute error fell from 28.7 to 7.0 cents. No other rate uses this table.

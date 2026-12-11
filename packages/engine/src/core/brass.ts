@@ -16,8 +16,12 @@ import type { PianoEvent } from './piano-core.ts';
 import { clamp, Human, playerCents, playerSeed, playerVibrato } from './util.ts';
 import { partialCents, valveFingering, valveSharp } from './valves.ts';
 import tuning from './brass-tuning.json';
+import tuning96 from './brass-tuning-96000.json';
 /** measured per-note correction (cents the bare model plays sharp; scripts/tune-trumpet.ts) */
 const TUNING = tuning as Record<string, number>;
+// Same dry v80 measurement at 96 kHz (131072-point FFT). The 44.1 kHz
+// correction left the low register up to 64 cents sharp at this rate.
+const TUNING_96 = tuning96 as Record<string, number>;
 
 export interface TrumpetParams {
   /** blowing pressure scale */
@@ -349,7 +353,8 @@ export class TrumpetCore implements InstrumentCore {
     // the bore's round trip is one period of its fundamental; the note is its n-th partial
     // the lips pull the pitch above the bore's mode; a measured table lengthens the bore
     // (and lowers the lips) so each note plays at equal temperament
-    const c = Math.pow(2, (TUNING[m] ?? 0) / 1200);
+    const table = this.fs === 96000 ? TUNING_96 : TUNING;
+    const c = Math.pow(2, (table[m] ?? 0) / 1200);
     this.Dtarget = ((partial * this.fs) / et(m)) * c;
     this.lipFTarget = et(m) / c;
   }
