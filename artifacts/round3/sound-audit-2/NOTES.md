@@ -6,7 +6,9 @@ Each pair uses the same input and gain. The spectrograms show before above and a
 
 [Before](trumpet-before.mp3) · [After](trumpet-after.mp3) · [Spectrogram](trumpet.png)
 
-MIDI 52, 55 and 58 at velocity 80, isolated attacks with the default player and room. The strongest harmonic from 310 to 1080 ms moved from −29.1, −34.0 and −32.5 cents to +13.0, +4.1 and +1.6. The same notes at 44.1 kHz measure +13.0, +4.1 and +1.6. The player leaves some valve sharpness on the first note. The model alone was 41 cents flat there.
+MIDI 52, 55 and 58 at velocity 80, isolated attacks with the default player and room. The strongest harmonic from 310 to 1080 ms moved from −29.1, −34.0 and −32.5 cents to +12.8, +3.7 and +1.0. The same notes at 44.1 kHz measure +13.0, +4.1 and +1.6. The player leaves some valve sharpness on the first note. The model alone was 41 cents flat there.
+
+The final correction uses a 22.05 kHz table measured as in scripts/tune-trumpet.ts at that rate, with a 65536-point FFT and three passes applying the accumulated corrections. RMS error across 35 dry notes at velocity 80 fell from 21.12 to 0.12 cents. An earlier 2× render put the two channels of a seated trumpet 18.5 host samples apart, where whole-sample correlation peaked a period later. The native-rate table preserves the seat test and avoids extra processing.
 
 ## Violin at 22.05 and 44.1 kHz
 
