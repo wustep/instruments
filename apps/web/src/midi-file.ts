@@ -12,7 +12,8 @@
 export type FileEvent =
   /** `div`: the note's voice in its line (divide): 0 the top one, 1 the next … */
   | { t: number; kind: 'on'; midi: number; vel: number; line?: number; div?: number }
-  | { t: number; kind: 'off'; midi: number; line?: number; div?: number }
+  /** A tap ends on its own start tick, after its attack even at a phrase break. */
+  | { t: number; kind: 'off'; midi: number; line?: number; div?: number; tap?: true }
   | { t: number; kind: 'pedal'; cc: 64 | 66 | 67; value: number; line?: number }
   /** a controller that carries dynamics, 0…1 (value / 127): CC7 volume, CC11 expression, CC1 mod wheel */
   | { t: number; kind: 'cc'; cc: FileCC; value: number; line?: number }
@@ -131,7 +132,7 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
   const ppq = division & 0x7fff;
   const smpteTps = smpte ? -((division >> 8) - 256 || -25) * (division & 0xff) : 0;
 
-  type Raw = { tick: number; order: number; key: number; ev: { kind: 'on' | 'off' | 'pedal' | 'cc' | 'tempo' | 'bar'; a: number; b: number } };
+  type Raw = { tick: number; order: number; key: number; ev: { kind: 'on' | 'off' | 'tap' | 'pedal' | 'cc' | 'tempo' | 'bar'; a: number; b: number } };
   const raw: Raw[] = [];
   const names: string[] = [];
   const insts: string[] = [];
@@ -157,6 +158,8 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
     }
     let tick = 0;
     let status = 0;
+    // Pair in file order before sorting releases ahead of re-strikes.
+    const starts = new Map<number, number[]>();
     const vlq = () => {
       let v = 0;
       for (let i = 0; i < 4 && p < end; i++) {
@@ -204,9 +207,16 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
       const d2 = type === 0xc0 || type === 0xd0 ? 0 : d.getUint8(p++);
       if (ch === 9) continue;
       const key = tr * 16 + ch;
-      if (type === 0x90 && d2 > 0) raw.push({ tick, order: order++, key, ev: { kind: 'on', a: d1, b: d2 } });
-      else if (type === 0x80 || (type === 0x90 && d2 === 0)) raw.push({ tick, order: order++, key, ev: { kind: 'off', a: d1, b: 0 } });
-      else if (type === 0xb0 && (d1 === 64 || d1 === 66 || d1 === 67)) raw.push({ tick, order: order++, key, ev: { kind: 'pedal', a: d1, b: d2 } });
+      if (type === 0x90 && d2 > 0) {
+        const pitch = ch * 128 + d1;
+        const q = starts.get(pitch);
+        if (q) q.push(tick);
+        else starts.set(pitch, [tick]);
+        raw.push({ tick, order: order++, key, ev: { kind: 'on', a: d1, b: d2 } });
+      } else if (type === 0x80 || type === 0x90) {
+        const tap = starts.get(ch * 128 + d1)?.shift() === tick;
+        raw.push({ tick, order: order++, key, ev: { kind: tap ? 'tap' : 'off', a: d1, b: 0 } });
+      } else if (type === 0xb0 && (d1 === 64 || d1 === 66 || d1 === 67)) raw.push({ tick, order: order++, key, ev: { kind: 'pedal', a: d1, b: d2 } });
       else if (type === 0xb0 && (d1 === 1 || d1 === 7 || d1 === 11)) raw.push({ tick, order: order++, key, ev: { kind: 'cc', a: d1, b: d2 } });
       // reset all controllers: expression back to full, the mod wheel to rest (the volume stays)
       else if (type === 0xb0 && d1 === 121) {
@@ -231,7 +241,7 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
     }
   }
   // same tick: tempo first, then note-offs (a repeated note re-strikes), then the rest
-  const rank = { tempo: 0, bar: 1, off: 2, pedal: 3, cc: 4, on: 5 } as const;
+  const rank = { tempo: 0, bar: 1, off: 2, pedal: 3, cc: 4, on: 5, tap: 6 } as const;
   raw.sort((x, y) => x.tick - y.tick || rank[x.ev.kind] - rank[y.ev.kind] || x.order - y.order);
 
   // the lines, in the order of their tracks and channels (a file's own score order)
@@ -299,8 +309,8 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
         s.held.set(e.a, (s.held.get(e.a) ?? 0) + 1);
         level(s, sec, s.n + 1);
       }
-    } else if (e.kind === 'off') {
-      events.push({ t: sec, kind: 'off', midi: e.a, line });
+    } else if (e.kind === 'off' || e.kind === 'tap') {
+      events.push({ t: sec, kind: 'off', midi: e.a, line, ...(e.kind === 'tap' ? { tap: true } : {}) });
       const h = s?.held.get(e.a);
       if (s && h) {
         s.held.set(e.a, h - 1);

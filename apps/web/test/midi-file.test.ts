@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { parseMidi } from '../src/midi-file.ts';
+import { express } from '../src/expression.ts';
 import { smf } from './smf.ts';
 
 describe('MIDI file reader', () => {
+  it('releases a zero-tick tap after its own attack and an earlier note before its re-strike', () => {
+    const bytes = smf(480, [[
+      [0, 0x90, 72, 90], [0, 72, 0],
+      [480, 72, 90], [480, 72, 90], [0, 0x80, 72, 0], [480, 72, 0],
+    ]]);
+    const song = parseMidi(bytes.buffer as ArrayBuffer);
+    for (const events of [song.events, express(song).events]) {
+      const notes = events.filter(e => e.kind === 'on' || e.kind === 'off');
+      expect(notes.map(e => e.kind)).toEqual(['on', 'off', 'on', 'off', 'on', 'off']);
+      expect(notes[1].t).toBe(notes[0].t);
+      expect(notes.map(e => e.div)).toEqual([0, 0, 0, 0, 0, 0]);
+    }
+  });
+
   it('skips the length and payload of SysEx and escape events without changing the next delta', () => {
     const bytes = smf(480, [[
       [0, 0xf0, 5, 0x7e, 0x7f, 9, 1, 0xf7],
