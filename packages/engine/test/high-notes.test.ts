@@ -18,3 +18,8 @@ it('the violin’s highest notes stay on pitch at low sample rates', () => {
     for (const m of [98, 100]) expect(Math.abs(strongest('violin', fs, m, 118)), `${fs} Hz, ${m}`).toBeLessThan(50);
   }
 });
+
+it('a flute played from the keys stays in the third register at forte', () => {
+  expect(Math.abs(strongest('flute', 48000, 90, 118))).toBeLessThan(50);
+  expect(Math.abs(strongest('flute', 96000, 87, 105))).toBeLessThan(50);
+});

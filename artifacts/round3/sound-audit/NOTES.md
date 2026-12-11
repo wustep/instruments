@@ -25,3 +25,9 @@ The clip plays MIDI 52, 55 and 58 at velocity 80. The 96 kHz tuning table uses t
 [Before](violin-pitch-before.mp3) · [After](violin-pitch-after.mp3) · [Spectrum](violin-pitch.png)
 
 MIDI 98 and 100 at velocity 118. With the same 2× processing already used for the flute, the worst error of the strongest partial over 138 isolated violin notes at 22.05 kHz falls from 285.8 to 23.7 cents. The shortest string also failed at 24, 28 and 32 kHz. The violin above 32 kHz and the other strings use their existing paths.
+
+## Flute register from the keys
+
+[Before](flute-pitch-before.mp3) · [After](flute-pitch-after.mp3) · [Spectrum](flute-pitch.png)
+
+MIDI 90 at velocity 118, starting at 20 ms at 48 kHz. At 44.1, 48 and 96 kHz, 11 pitches from D6, nine velocities from 90 to 127 and three start times, 21 of 891 attacks settled about five semitones high, all at 48 or 96 kHz. Opening the existing register vent as for file notes left none over 9 cents out (rounded). No change to the bare model, the lower two registers or file attacks.
