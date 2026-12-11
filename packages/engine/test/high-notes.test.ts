@@ -41,3 +41,14 @@ it('an upper violin desk stays in register even with a hard bow', () => {
   const peak = mag.indexOf(Math.max(...mag)) * binHz;
   expect(Math.abs(1200 * Math.log2(peak / 440) - 3100)).toBeLessThan(40);
 });
+
+it('a hard bow on the top cello A at 22.05 kHz keeps the note above the body resonance', () => {
+  const fs = 22050;
+  const { left } = renderInstrument({
+    instrument: 'cello', sampleRate: fs, duration: 1.3,
+    events: [{ time: 0.02, event: { type: 'noteOn', midi: 81, velocity: 127 } }],
+  });
+  const { mag, binHz } = spectrum(left, fs, Math.round(0.31 * fs), Math.round(0.77 * fs), 65536, 'hann');
+  const peak = mag.indexOf(Math.max(...mag)) * binHz;
+  expect(Math.abs(1200 * Math.log2(peak / 880))).toBeLessThan(30);
+});
