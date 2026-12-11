@@ -308,13 +308,18 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
       }
     } else events.push({ t: sec, kind: 'pedal', cc: e.a as 64 | 66 | 67, value: e.b / 127, line });
   }
+  // A channel's program changes can come from several tracks, read in track order.
+  for (const changes of progs) changes.sort((a, b) => a[0] - b[0]);
   const lines: MidiLine[] = keys.map((k, i) => {
     const s = stats[i];
     const tr = Math.floor(k / 16);
     const ch = k % 16;
     const pc = progs[ch];
     let program = -1;
-    for (const [t, v] of pc) if (t <= s.firstTick || program < 0) program = v;
+    for (const [t, v] of pc) {
+      if (t > s.firstTick) break;
+      program = v;
+    }
     const sorted = [...s.pitches].sort((a, b) => a - b);
     return {
       track: tr,

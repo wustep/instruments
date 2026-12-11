@@ -68,6 +68,15 @@ describe('MIDI file reader', () => {
     ]);
   });
 
+  it('uses the program in force at the first note, even across tracks', () => {
+    const bytes = smf(480, [
+      [[720, 0xc0, 73]],
+      [[0, 0xc0, 40], [960, 0x90, 72, 80], [480, 0x80, 72, 0]],
+      [[0, 0x91, 60, 80], [480, 0x81, 60, 0], [1, 0xc1, 73]],
+    ]);
+    expect(parseMidi(bytes.buffer as ArrayBuffer).lines.map(l => l.program)).toEqual([73, -1]);
+  });
+
   it('rejects files that are not MIDI', () => {
     expect(() => parseMidi(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]).buffer)).toThrow();
   });
