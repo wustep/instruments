@@ -56,6 +56,18 @@ describe('timpani', () => {
       }
   });
 
+  it('hard strokes at 22.05 kHz stay near the contact forces at 44.1 kHz', () => {
+    for (const m of [50, 54, 57]) {
+      const peak = (fs: number) => {
+        const { core } = stroke(m, 118, { fs, dur: 0.1 });
+        const { excite } = core.getVisual() as { excite: { trace: Float32Array } };
+        return Math.max(...excite.trace);
+      };
+      const ref = peak(44100);
+      expect(peak(22050) / ref, String(m)).toBeCloseTo(1, 1);
+    }
+  });
+
   it('struck harder: louder and brighter', () => {
     for (const m of [41, 52]) {
       const pp = stroke(m, 30);

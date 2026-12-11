@@ -77,8 +77,12 @@ function makeCore(opts: InstrumentOptions): InstrumentCore & { process: PianoCor
       return new GlockenspielCore({ sampleRate: opts.sampleRate, params: opts.params as Partial<GlockParams>, dry: opts.dry, player: opts.player });
     case 'tuba':
       return new TubaCore({ sampleRate: opts.sampleRate, params: opts.params as Partial<TubaParams>, dry: opts.dry, player: opts.player });
-    case 'timpani':
-      return new TimpaniCore({ sampleRate: opts.sampleRate, params: opts.params as Partial<TimpaniParams>, dry: opts.dry, player: opts.player });
+    case 'timpani': {
+      // Below 32 kHz a hard stroke can add energy during felt contact (at 22.05 kHz
+      // the mallet rebounded at 3× its incoming speed). Keep the contact step small.
+      const make = (rate: number) => new TimpaniCore({ sampleRate: rate, params: opts.params as Partial<TimpaniParams>, dry: opts.dry, player: opts.player });
+      return opts.sampleRate < 32000 ? oversampled(make, opts.sampleRate) : make(opts.sampleRate);
+    }
     case 'trumpet':
       return new TrumpetCore({ sampleRate: opts.sampleRate, params: opts.params as Partial<TrumpetParams>, dry: opts.dry, player: opts.player });
     default:
