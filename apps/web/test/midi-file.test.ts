@@ -4,6 +4,18 @@ import { express } from '../src/expression.ts';
 import { smf } from './smf.ts';
 
 describe('MIDI file reader', () => {
+  it('a controller reset lifts all three pedals once, leaving other channels alone', () => {
+    const bytes = smf(480, [[
+      [0, 0xb0, 64, 96], [0, 0xb0, 66, 127], [0, 0xb0, 67, 127], [0, 0xb1, 64, 127],
+      [0, 0x90, 60, 90], [0, 0x91, 64, 80], [240, 0x80, 60, 0], [0, 0x81, 64, 0],
+      [240, 0xb0, 121, 0], [480, 0xb0, 121, 0],
+    ]]);
+    const song = parseMidi(bytes.buffer as ArrayBuffer);
+    const pedals = song.events.filter(e => e.kind === 'pedal' && e.value === 0);
+    expect(pedals.map(e => e.kind === 'pedal' && [e.line, e.cc])).toEqual([[0, 64], [0, 66], [0, 67]]);
+    expect(song.duration).toBe(0.5);
+  });
+
   it('routes pedals from a separate controller track to the lines on that channel', () => {
     const bytes = smf(480, [
       [[0, 0xb1, 64, 127], [960, 0xb1, 64, 0]],

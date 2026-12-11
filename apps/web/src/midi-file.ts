@@ -220,6 +220,7 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
       else if (type === 0xb0 && (d1 === 1 || d1 === 7 || d1 === 11)) raw.push({ tick, order: order++, key, ev: { kind: 'cc', a: d1, b: d2 } });
       // reset all controllers: expression back to full, the mod wheel to rest (the volume stays)
       else if (type === 0xb0 && d1 === 121) {
+        raw.push({ tick, order: order++, key, ev: { kind: 'pedal', a: 121, b: 0 } });
         raw.push({ tick, order: order++, key, ev: { kind: 'cc', a: 11, b: 127 } });
         raw.push({ tick, order: order++, key, ev: { kind: 'cc', a: 1, b: 0 } });
       } else if (type === 0xc0) progs[ch].push([tick, d1]);
@@ -279,6 +280,7 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
   };
 
   const events: FileEvent[] = [];
+  const downPedals = new Set<string>();
   const bars: number[] = [];
   let usPerQ = 500000;
   let lastTick = 0;
@@ -316,7 +318,17 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
         s.held.set(e.a, h - 1);
         level(s, sec, s.n - 1);
       }
-    } else for (const l of ccLines(r.key)) events.push({ t: sec, kind: 'pedal', cc: e.a as 64 | 66 | 67, value: e.b / 127, line: l });
+    } else for (const l of ccLines(r.key)) {
+      // CC121 lifts the pedals. Emit only real releases so a trailing reset
+      // with no pedal down doesn't extend the duration of the music.
+      for (const cc of [64, 66, 67] as const) {
+        const key = `${r.key % 16}:${l}:${cc}`;
+        if (e.a !== cc && !(e.a === 121 && downPedals.has(key))) continue;
+        if (e.b) downPedals.add(key);
+        else downPedals.delete(key);
+        events.push({ t: sec, kind: 'pedal', cc, value: e.b / 127, line: l });
+      }
+    }
   }
   // A channel's program changes can come from several tracks, read in track order.
   for (const changes of progs) changes.sort((a, b) => a[0] - b[0]);
