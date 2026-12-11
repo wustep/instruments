@@ -10,7 +10,8 @@
 // ensemble's pieces (PIECES, the pieces menu), and each instrument's own short piece (DEMOS), which the
 // player's play icon plays when nothing is loaded.
 //
-// Four pieces are not Mutopia's: "Toward Morning", a symphonic movement, "Everything So Far", a
+// Soundings (/soundings) is an original symphony by GPT-6.3 Astra (OpenAI), CC0 1.0.
+// Four other files are originals: "Toward Morning", a symphonic movement, "Everything So Far", a
 // movement in 7/8, "Pass It On", a scherzo for all sixteen instruments, and "After You", a tango for
 // twelve, written for them by Fable 5.2 (Anthropic's Claude) in 2026 and given to the public domain
 // (CC0 1.0). Each has an address of its own, /symphony, /everything, /passiton and /tango (address.ts),
@@ -43,7 +44,7 @@ export interface Piece {
    *  part's `gain` (dB, its engine's volume) where it stands out of the balance the score asks for
    *  (scripts/levels-pieces.ts measures both) */
   gain?: number;
-  /** a short address of its own (/symphony, /everything, /passiton, /tango): the page opens on its orchestra, the piece loaded
+  /** a short address of its own (/symphony, /everything, /passiton, /tango, /seeds, /soundings): the page opens on its orchestra, the piece loaded
    *  (address.ts PIECE_PATHS; vercel.json rewrites it to the page) */
   path?: string;
   /** a piece with no file, made as it plays from a seed (orchestra/seeds.ts; `file` and `sha256` are
@@ -245,6 +246,33 @@ export const PIECES: Piece[] = [
     generate: seedsSong,
     excerpt: seedsExcerpt,
     measured: { seed: 'kelumo', seconds: 300 },
+  },
+  {
+    id: 'soundings',
+    composer: 'GPT-6.3 Astra',
+    title: 'Soundings',
+    file: 'astra-soundings.mid',
+    source: 'https://github.com/wustep/instruments#license',
+    credit: 'Soundings, a symphony in three movements for fourteen players (8 minutes 51 seconds). Cross Sea sets a horn call against the unequal beats of 5/4. Below the Keel draws it out into a song for the cello, a tritone away. Landfall brings the two together in a dance in 6/8. Four woodwinds, two horns, trumpet, trombone, timpani and five string parts. Written for these instruments by GPT-6.3 Astra (OpenAI), 2026. CC0 1.0: given to the public domain.',
+    sha256: 'f32d0978c92ff92f9982d027ef938a5299080bbf2a4e352bd4d4fad392873b4f',
+    gain: 8.6,
+    path: 'soundings',
+    parts: [
+      { voice: 'flute', lines: [0] },
+      { voice: 'oboe', lines: [1] },
+      { voice: 'clarinet', lines: [2] },
+      { voice: 'bassoon', lines: [3] },
+      { voice: 'horn', lines: [4], gain: 3 },
+      { voice: 'horn', lines: [5], gain: 2.5 },
+      { voice: 'trumpet', lines: [6] },
+      { voice: 'trombone', lines: [7], gain: 3 },
+      { voice: 'timpani', lines: [8], gain: 4 },
+      { voice: 'violin', lines: [9], gain: -1.5 },
+      { voice: 'violin', lines: [10] },
+      { voice: 'viola', lines: [11] },
+      { voice: 'cello', lines: [12] },
+      { voice: 'bass', lines: [13], gain: 2 },
+    ],
   },
 ];
 

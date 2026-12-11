@@ -12,7 +12,8 @@ strings, tubes, membranes and bars.
 **Hear the orchestra:** [/symphony](https://instruments-wustep.vercel.app/symphony) (*Toward Morning*, thirteen
 seats), [/everything](https://instruments-wustep.vercel.app/everything) (*Everything So Far*, eleven),
 [/passiton](https://instruments-wustep.vercel.app/passiton) (*Pass It On*, all sixteen instruments on seventeen
-seats) or [/tango](https://instruments-wustep.vercel.app/tango) (*After You*, a tango for twelve). Each opens
+seats), [/tango](https://instruments-wustep.vercel.app/tango) (*After You*, a tango for twelve) or
+[/soundings](https://instruments-wustep.vercel.app/soundings) (*Soundings*, three movements for fourteen). Each opens
 with its piece loaded and silent. Press play.
 **Leave it playing:** [/seeds](https://instruments-wustep.vercel.app/seeds) (*Seeds*: ten players, each with a
 phrase and a loop of its own length, after Brian Eno's *Music for Airports*; it has no end and does not repeat).
@@ -49,6 +50,10 @@ pieces menu loads a piece and seats the orchestra it needs:
 | Fable 5.2, *Pass It On* ([/passiton](https://instruments-wustep.vercel.app/passiton)) | 17: all sixteen instruments, with two violins |
 | Fable 5.2, *After You* ([/tango](https://instruments-wustep.vercel.app/tango)) | 12: oboe, clarinet, bassoon, horn, trumpet, trombone, grand piano, two violins, viola, cello, double bass |
 | Fable 5.2, *Seeds* ([/seeds](https://instruments-wustep.vercel.app/seeds)), made as it plays | 10: flute, clarinet, horn, glockenspiel, harp, grand piano, violin, viola, cello, double bass |
+| GPT-6.3 Astra, *Soundings* ([/soundings](https://instruments-wustep.vercel.app/soundings)) | 14: flute, oboe, clarinet, bassoon, two horns, trumpet, trombone, timpani, two violins, viola, cello, double bass |
+
+*Soundings* lasts 8:51. The horn opens *Cross Sea* in five. At 3:07 the cello stretches the call into
+*Below the Keel*. At 6:23 the first violins turn it into the dance that leads *Landfall*.
 
 When nothing is loaded, the play button plays the instrument's own short piece:
 
@@ -137,13 +142,13 @@ The address always describes the page, so it can be shared:
 
 * `?view=2d|vector|3d` sets the view on any address.
 * The Orchestra writes its whole setup into the query, versioned: `/orchestra?v=1&seats=violin,violin,viola,cello&lines=…&keys=…&expr=on|off`.
-* A piece's own address (`/symphony`, `/everything`, `/passiton`, `/tango`, `/seeds`) stays in the bar until the
+* A piece's own address (`/symphony`, `/everything`, `/passiton`, `/tango`, `/seeds`, `/soundings`) stays in the bar until the
   orchestra is rearranged. After that the address becomes the Orchestra's.
 * *Seeds* is grown from a word, and its address carries it: `/seeds?seed=kelumo` is the same music for
   everyone. `/seeds` alone takes a new one; so does the seedling button in the player.
 * For filming, `keys=0` hides the keys and `ui=0` shows the stage alone (a 2D piano keeps its keys; `keys=1` keeps them on any one instrument).
 * `?debug` shows the start-up log.
-* Any other path gets a 404 page that links every instrument, the Orchestra, the four pieces and the two
+* Any other path gets a 404 page that links every instrument, the Orchestra, the six pieces and the two
   pages.
 
 ## How it works
@@ -236,6 +241,7 @@ Claude Fable 5.2, Anthropic's models, working in Claude Code.
   as velocities and expression, from the marks in `scripts/score-dynamics/marks`. What a player would
   change (which lines play, a transposition, a tempo) is set beside them in `pieces.ts`. *Toward Morning*,
   *Everything So Far*, *Pass It On* and *After You* were written for these instruments by Fable 5.2 (2026).
+  *Soundings* was written for the orchestra by GPT-6.3 Astra (OpenAI), 2026.
   *Seeds* has no file: it is a set of rules (`apps/web/src/orchestra/seeds.ts`), after Brian Eno's *Music for
   Airports* (1978) and his talk "Generative Music" (1996), Steve Reich's "Music as a Gradual Process" (1968)
   and Terry Riley's *In C* (1964).
@@ -262,6 +268,8 @@ The code is under the [MIT License](LICENSE). Bundled third-party files keep the
   (`apps/web/public/pieces/fable-after-you.mid`), this project's own pieces, are dedicated to the public
   domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); so is whatever **Seeds** plays
   (it has no file: the music is made in the page).
+* **Soundings** (`apps/web/public/pieces/astra-soundings.mid`), by GPT-6.3 Astra (OpenAI), 2026, is
+  dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 * **Reference excerpts** (`apps/web/public/ref/*.mp3`): University of Iowa MIS; see
   `apps/web/public/ref/LICENSE.txt`.
 * **Fonts:** AVHershey Simplex (CC0 / WTFPL); Newsreader and IBM Plex (SIL OFL).
