@@ -77,6 +77,9 @@ export function oversampled<T extends Core>(make: (rate: number) => T, fs: numbe
           return fs;
         case 'frame':
           return t.frame / 2;
+        case 'queueFrame':
+          // clearScheduled reads the inner queue directly. Its timestamps are inner frames.
+          return t.frame;
         case 'outputFrame': {
           const o = (t as { outputFrame?: number }).outputFrame;
           return (o ?? t.frame) / 2;
