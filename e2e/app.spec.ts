@@ -2159,6 +2159,34 @@ test('automatic expression: a hairpin by the hairline, on by default; a flat fil
   expect(errors).toEqual([]);
 });
 
+test('file pedals on an orchestra piano follow pause, seek and stop while the keys play another seat', async ({ page }) => {
+  await page.goto('/');
+  const duo = dynFile([
+    { name: 'Piano', pitches: [60, 64, 67], beats: 4, vel: () => 80, cc: [[60, 64, 127], [60, 66, 127], [60, 67, 127]] },
+    { name: 'Violin', pitches: [72, 76, 79], beats: 4, vel: () => 80 },
+  ]);
+  await page.evaluate(b => (window as any).__player.load(new Uint8Array(b).buffer), duo);
+  const pedals = () => page.evaluate(() => {
+    const f = (window as any).__orchestra.ensemble.parts.find((p: any) => p.voice === 'grand')?.frame;
+    return [f?.sustain, f?.middle, f?.soft];
+  });
+  await expect.poll(pedals, { timeout: 15000 }).toEqual([1, 1, 1]);
+  await page.evaluate(() => {
+    const e = (window as any).__orchestra.ensemble;
+    e.setKeysTo([e.lineup.indexOf('violin')]);
+    (window as any).__player.pause();
+  });
+  await expect.poll(pedals).toEqual([0, 0, 0]);
+  await page.evaluate(() => {
+    const p = (window as any).__player;
+    p.seek(2);
+    return p.play();
+  });
+  await expect.poll(pedals).toEqual([1, 1, 1]);
+  await page.evaluate(() => (window as any).__player.stop());
+  await expect.poll(pedals).toEqual([0, 0, 0]);
+});
+
 test('a file’s volume and expression reach the instrument that plays the line, alone or in an ensemble, and let go when it stops', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/');

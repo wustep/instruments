@@ -696,7 +696,12 @@ class Ensemble implements Route {
     this.timers.clear();
     for (const p of this.parts) {
       this.dropNotes(p);
-      if (isKeyboard(p.voice)) p.engine?.sustain(0);
+      // A file can pedal a piano even when the live keys play another seat.
+      if (isKeyboard(p.voice)) {
+        p.engine?.sustain(0);
+        p.engine?.sostenuto(0);
+        p.engine?.softPedal(0);
+      }
     }
   }
 
