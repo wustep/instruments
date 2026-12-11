@@ -62,3 +62,14 @@ it('a sustained violin entry gathers speed more gradually at piano and keeps the
   }
   expect(contrast / notes.length).toBeGreaterThan(5);
 });
+
+it('low tenor trombone holds its pitch across dynamics at each rate', () => {
+  for (const fs of rates) {
+    for (const midi of [35, 36, 37]) {
+      const pp = held('trombone', fs, midi, 28);
+      const ff = held('trombone', fs, midi, 127);
+      expect(Math.abs(ff.cents - pp.cents)).toBeLessThan(5);
+      expect(ff.db).toBeGreaterThan(pp.db + 12);
+    }
+  }
+});
