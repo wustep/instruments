@@ -31,3 +31,9 @@ MIDI 98 and 100 at velocity 118. With the same 2× processing already used for t
 [Before](flute-pitch-before.mp3) · [After](flute-pitch-after.mp3) · [Spectrum](flute-pitch.png)
 
 MIDI 90 at velocity 118, starting at 20 ms at 48 kHz. At 44.1, 48 and 96 kHz, 11 pitches from D6, nine velocities from 90 to 127 and three start times, 21 of 891 attacks settled about five semitones high, all at 48 or 96 kHz. Opening the existing register vent as for file notes left none over 9 cents out (rounded). No change to the bare model, the lower two registers or file attacks.
+
+## Glockenspiel stop
+
+[Before](glockenspiel-stop-before.mp3) · [After](glockenspiel-stop-after.mp3) · [Spectrum](glockenspiel-stop.png)
+
+Stop a ringing G5 at a crest (velocity 115, sample 9649 at 48 kHz). The first stopped sample differed from the uninterrupted stroke by −15.49 dBFS before and −71.23 dBFS after. All four rates reached zero active bars by 1.2 s. Ordinary key releases and the emergency hard reset stay unchanged.

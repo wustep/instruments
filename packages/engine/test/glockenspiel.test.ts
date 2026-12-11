@@ -41,6 +41,15 @@ const run = (c: GlockenspielCore, seconds: number) => {
 const vis = (c: GlockenspielCore) => (c.getVisual() as { glock: { amp: Float32Array; last: number; ago: number; vel: number; hits: { bar: number; ago: number; vel: number; hand: number }[]; hands: [number, number] } }).glock;
 
 describe('glockenspiel', () => {
+  it('all notes off damps a ringing bar without a one-sample cut', () => {
+    const ringing = strike(79, 115, 0.6);
+    let peak = 9600;
+    for (let i = peak; i < 11000; i++) if (Math.abs(ringing[i]) > Math.abs(ringing[peak])) peak = i;
+    const stopped = strike(79, 115, 0.6, {}, [{ time: peak / FS, event: { type: 'allNotesOff' } }]);
+    expect(Math.abs(stopped[peak] - ringing[peak])).toBeLessThan(0.05 * Math.abs(ringing[peak]));
+    expect(rmsDb(stopped, 0.4, 0.55)).toBeLessThan(rmsDb(ringing, 0.4, 0.55) - 60);
+  });
+
   it('thirty bars, G5 to C8 as they sound, each its length from its pitch; a note outside is brought in by octaves', () => {
     const B = glockBars();
     expect(B.length).toBe(GLOCK_BARS);
