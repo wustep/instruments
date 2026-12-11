@@ -1221,8 +1221,20 @@ export class BowedCore implements InstrumentCore {
             // the change of bow of a joined note; a short note speaks within a share of its length
             const base = this.design.attackTau ? this.design.attackTau[0] * Math.pow(this.design.attackTau[1] / this.design.attackTau[0], clamp((ev.velocity - 1) / 126, 0, 1)) : 0.045;
             let tau = this.joined ? Math.min(base, P.turn) : base;
+            // An isolated sustained violin entry has time to gather bow speed.
+            // Iowa MIS (scripts/judge-tone.ts): pp takes over twice as long to
+            // rise as ff. Keep the quick response for a run or change of bow.
+            if (!this.joined && this.design.id === 'violin') {
+              const duration = (seen.off - seen.on) / this.fs;
+              const rise = 0.24 - 0.15 * clamp((ev.velocity - 30) / 82, 0, 1);
+              // A very short delay line can slip onto a different period
+              // with a slow start (22.05 kHz, high E string). Keep its attack.
+              const samples = this.fs / et(ev.midi);
+              const room = clamp((samples - 12) / 4, 0, 1);
+              tau += (rise - tau) * room * clamp((duration - 0.35) / 0.85, 0, 1);
+            }
             tau = Math.min(tau, Math.max(P.speakMin, (P.speak * (seen.off - seen.on)) / this.fs));
-            if (tau < base) s.tauP = base + (tau - base) * hu;
+            if (tau !== base) s.tauP = base + (tau - base) * hu;
           } else if (was > s.def.open && ev.midi > s.def.open && Math.abs(was - ev.midi) >= P.shift.from) {
             // a shift under the bow: the finger travels there
             s.slide = 100 * (was - ev.midi);
