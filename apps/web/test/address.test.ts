@@ -501,3 +501,20 @@ describe('a piece’s own address: /seeds', () => {
     expect(ownSetup({ seats: seats as never, lines: null, keys: null }, PIECE_PATHS.everything)).toBe(false);
   });
 });
+
+describe('a piece’s own address: /soundings', () => {
+  it('keeps its address with all fourteen lines in place, until a horn takes the other horn’s line', () => {
+    const pc = PIECE_PATHS.soundings;
+    const seats = pc.parts.map((p) => p.voice);
+    const a = at('/soundings?keys=5&view=3d&expr=off');
+    expect(a.piece).toBe('soundings');
+    expect(a.orchestra!.seats).toEqual(seats);
+    expect(seats).toHaveLength(14);
+    const lines = seats.map((name, i) => ({ name, program: -1, seats: [i] }));
+    a.orchestra!.lines = lines;
+    expect(formatAddress(a)).toBe('/soundings?keys=5&view=3d&expr=off');
+    lines[4].seats = [5];
+    expect(formatAddress(a)).toMatch(/^\/orchestra\?v=1&seats=/);
+    expect(at(formatAddress(a)).orchestra!.lines![4].seats).toEqual([5]);
+  });
+});

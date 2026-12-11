@@ -1,7 +1,8 @@
 // Orchestra mode's built-in pieces: the files are Mutopia's own (checksums; five with their scores'
 // dynamics written into them: score-dynamics.test.ts), they parse, and each piece sets out its parts as
 // listed (orchestra/pieces.ts), fitted to a smaller stage when needed.
-// Four are this project's own (Fable 5.2, CC0): "Toward Morning", thirteen parts on thirteen seats,
+// Soundings is GPT-6.3 Astra’s symphony in three movements (CC0).
+// Four more are Fable 5.2’s (CC0): "Toward Morning", thirteen parts on thirteen seats,
 // "Everything So Far", eleven on eleven, "Pass It On", every instrument, seventeen on seventeen, and
 // "After You", a tango, twelve on twelve.
 import { createHash } from 'node:crypto';
@@ -9,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMidi } from '../src/midi-file.ts';
 import { express } from '../src/expression.ts';
-import { autoPlan, fitsStage, lineupOf, placeNote, VOICE_INFO } from '../src/orchestra/assign.ts';
+import { autoPlan, fitLineup, fitsStage, lineupOf, placeNote, voiceFromName, VOICE_INFO } from '../src/orchestra/assign.ts';
 import { DEMOS, demoSong, pieceForLineup, PIECES, piecePlan, pieceSong, type Demo } from '../src/orchestra/pieces.ts';
 import type { MidiSong } from '../src/midi-file.ts';
 import { INSTRUMENT_IDS, INSTRUMENT_INFO } from '../../../packages/engine/src/core/instrument.ts';
@@ -20,7 +21,7 @@ const load = (file: string) => {
 };
 
 describe('orchestra: the pieces', () => {
-  it('each file is its checksum’s: Mutopia’s (five with their scores’ dynamics written in), four this project’s own (CC0); each parses into the lines its plan names', () => {
+  it('each file is its checksum’s: Mutopia’s (five with their scores’ dynamics written in), five this project’s own (CC0); each parses into the lines its plan names', () => {
     // (Seeds has no file: it is made as it plays, test/seeds.test.ts)
     for (const p of PIECES.filter((q) => !q.generate)) {
       const { b, song } = load(p.file);
@@ -28,15 +29,15 @@ describe('orchestra: the pieces', () => {
       expect(song.duration, p.id).toBeGreaterThan(30);
       for (const part of p.parts) for (const l of part.lines) expect(l, p.id).toBeLessThan(song.lines.length);
       expect(p.credit).toMatch(/public domain/);
-      if (p.id === 'toward-morning' || p.id === 'everything-so-far' || p.id === 'pass-it-on' || p.id === 'after-you') {
+      if (p.id === 'toward-morning' || p.id === 'everything-so-far' || p.id === 'pass-it-on' || p.id === 'after-you' || p.id === 'soundings') {
         // not Mutopia's: written for this page, and said so, with its licence
         expect(p.source).toBe('https://github.com/wustep/instruments#license');
-        expect(p.credit).toMatch(/Fable 5\.2/);
+        expect(p.credit).toContain(p.id === 'soundings' ? 'GPT-6.3 Astra (OpenAI), 2026' : 'Fable 5.2');
         expect(p.credit).toMatch(/CC0 1\.0/);
       } else expect(p.source).toMatch(/^https:\/\/www\.mutopiaproject\.org\/cgibin\/piece-info\.cgi\?id=\d+$/);
     }
     // the only pieces that are not Mutopia's are those named here
-    expect(PIECES.filter((p) => !/mutopiaproject/.test(p.source)).map((p) => p.id)).toEqual(['toward-morning', 'everything-so-far', 'pass-it-on', 'after-you', 'seeds']);
+    expect(PIECES.filter((p) => !/mutopiaproject/.test(p.source)).map((p) => p.id)).toEqual(['toward-morning', 'everything-so-far', 'pass-it-on', 'after-you', 'seeds', 'soundings']);
     // and the one with no file says so: no file, no checksum, a way to grow it and a stretch to measure it on
     const seeds = PIECES.filter((p) => p.generate);
     expect(seeds.map((p) => [p.id, p.file, p.sha256, p.path])).toEqual([['seeds', '', '', 'seeds']]);
@@ -77,7 +78,7 @@ describe('orchestra: the pieces', () => {
     const fifth = PIECES.find((p) => p.id === 'beethoven5-i')!;
     expect(PIECES[pieceForLineup(fifth.parts.map((q) => q.voice))].id).toBe('beethoven5-i');
     // (the page's own pieces come last, in the order they were written)
-    expect(PIECES.slice(-5).map((p) => p.id)).toEqual(['toward-morning', 'everything-so-far', 'pass-it-on', 'after-you', 'seeds']);
+    expect(PIECES.slice(-6).map((p) => p.id)).toEqual(['toward-morning', 'everything-so-far', 'pass-it-on', 'after-you', 'seeds', 'soundings']);
   });
 
   it('Everything So Far: eleven lines (the conductor track is none), one to a seat by its own names; every note in its instrument’s compass; its own dynamics; the eleven’s play icon plays it', () => {
@@ -238,6 +239,50 @@ describe('orchestra: the pieces', () => {
       const other = PIECES.find((p) => p.id === id)!;
       expect(PIECES[pieceForLineup(other.parts.map((q) => q.voice))].id, id).toBe(id);
     }
+  });
+
+  it('Soundings carries the horn’s fifth and falling semitone through three metres on the same fourteen seats', () => {
+    const pc = PIECES.find((p) => p.id === 'soundings')!;
+    const { b, song } = load(pc.file);
+    expect(createHash('sha256').update(b).digest('hex')).toBe(pc.sha256);
+    const plan = piecePlan(pc, song.lines, fitLineup(pc.parts.map((p) => p.voice), 6).length);
+    const seats = lineupOf(plan);
+    expect(seats).toEqual(['flute', 'oboe', 'clarinet', 'bassoon', 'horn', 'horn', 'trumpet', 'trombone', 'timpani', 'violin', 'violin', 'viola', 'cello', 'bass']);
+    expect(fitsStage(seats, 6)).toBe(true);
+    expect(PIECES[pieceForLineup(seats)]).toBe(pc);
+    expect(song.lines.map((l) => voiceFromName(l.name))).toEqual(seats);
+    expect(song.lines.map((l) => l.program)).toEqual([73, 68, 71, 70, 60, 60, 56, 57, 47, 40, 40, 41, 42, 43]);
+    const notes = song.events.filter((e) => e.kind === 'on');
+    seats.forEach((voice, i) => {
+      expect(plan.lines[i]).toEqual([{ part: i, shift: 0 }]);
+      const { lo, hi } = VOICE_INFO[voice];
+      const line = notes.filter((e) => e.line === i);
+      expect(line.every((e) => lo <= e.midi && e.midi <= hi), voice).toBe(true);
+      expect(new Set(line.map((e) => e.vel)).size, voice).toBeGreaterThan(10);
+      const expr = song.events.flatMap((e) => e.line === i && e.kind === 'cc' && e.cc === 11 ? [e.value] : []);
+      expect(new Set(expr).size, voice).toBeGreaterThan(10);
+      if (VOICE_INFO[voice].poly === 1) {
+        let held = 0;
+        for (const e of song.events) if (e.line === i && (e.kind === 'on' || e.kind === 'off')) {
+          held += e.kind === 'on' ? 1 : -1;
+          expect(held, voice).toBe(e.kind === 'on' ? 1 : 0);
+        }
+        expect(held).toBe(0);
+      }
+    });
+    expect(song.duration).toBeCloseTo(531, 0);
+    expect(song.bars).toHaveLength(276);
+    expect(song.score!.meters.map((s) => [s.tick / song.score!.ppq, s.num, s.den])).toEqual([[0, 5, 4], [480, 4, 4], [688, 6, 8]]);
+    expect(song.score!.tempo.length).toBeGreaterThan(500);
+    expect(express(song)).toMatchObject({ shaped: false, timed: false, tempo: false });
+    // At the head of each movement the same four intervals, stretched out in the cello, then compressed.
+    const opening = (i: number, bar: number) => notes.filter((e) => e.line === i && e.t >= song.bars![bar] - 0.2).slice(0, 5);
+    const calls = [opening(4, 0), opening(12, 96), opening(9, 148)];
+    expect(calls.map((line) => line[0].midi)).toEqual([52, 58, 71]);
+    for (const line of calls) expect(line.map((e) => e.midi - line[0].midi)).toEqual([0, 7, 8, 7, 2]);
+    const spans = calls.map((line) => line[4].t - line[0].t);
+    expect(spans[1]).toBeGreaterThan(4 * spans[0]);
+    expect(spans[2]).toBeLessThan(spans[0]);
   });
 
   it('the quartet is a quartet, the concerto six players, the fanfare a trumpet at concert pitch with the piano', () => {
