@@ -73,3 +73,11 @@ it('low tenor trombone holds its pitch across dynamics at each rate', () => {
     }
   }
 });
+
+it('the low trumpet centres its second partial at 22.05 kHz', () => {
+  for (const midi of [52, 54, 58]) {
+    for (const velocity of [28, 72, 118]) {
+      expect(Math.abs(held('trumpet', 22050, midi, velocity).cents)).toBeLessThan(16);
+    }
+  }
+});

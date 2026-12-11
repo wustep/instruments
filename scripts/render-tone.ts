@@ -14,7 +14,7 @@ const audio = 'artifacts/audio/tone-polish';
 const figures = 'artifacts/round3/tone-polish';
 for (const path of [audio, figures]) mkdirSync(path, { recursive: true });
 
-async function pair(instrument: InstrumentId, topic: string, notes: number[][], planned = false) {
+async function pair(instrument: InstrumentId, topic: string, notes: number[][], planned = false, fs = 48000) {
   if (only && only !== instrument) return;
   const name = instrument + '-' + topic;
   const events: TimedEvent[] = [];
@@ -25,7 +25,6 @@ async function pair(instrument: InstrumentId, topic: string, notes: number[][], 
     time += dur + gap;
   }
   const duration = time + 0.55;
-  const fs = 48000;
   const panels: Mono[] = [];
   for (const [label, render] of [['before', before.renderInstrument], ['after', renderInstrument]] as const) {
     const { left, right } = render({ instrument, sampleRate: fs, events, duration });
@@ -33,7 +32,7 @@ async function pair(instrument: InstrumentId, topic: string, notes: number[][], 
     if (!(peak < 0)) throw Error(name + ' clipped');
     console.log(name, label, duration.toFixed(2), 's', lufs(left, right, fs).toFixed(2), 'LUFS', peak.toFixed(2), 'dBFS');
     const wav = encodeWav({ sampleRate: fs, channels: [left, right] }, 32);
-    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', 'pipe:0', '-codec:a', 'libmp3lame', '-b:a', '192k', join(audio, name + '-' + label + '.mp3')], { input: wav });
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', 'pipe:0', '-codec:a', 'libmp3lame', '-b:a', '192k', '-ar', '48000', join(audio, name + '-' + label + '.mp3')], { input: wav });
     panels.push({ data: left.map((x, i) => (x + right[i]) / 2), fs });
   }
   spectrogramPng(join(figures, name + '.png'), panels, { dur: duration, height: 220, hop: 320, win: 2048, fmax: 6000, log: true });
@@ -54,3 +53,9 @@ await pair('trombone', 'low-intonation', [
   [35, 34, 0.95, 0.18], [38, 52, 0.72, 0.13], [40, 75, 0.72, 0.13],
   [38, 95, 0.72, 0.13], [36, 112, 0.94, 0.18], [35, 124, 1.55, 0],
 ]);
+
+// Render at the affected rate. Only the encoder resamples to 48 kHz.
+await pair('trumpet', 'low-rate', [
+  [52, 58, 1.15, 0.12], [55, 66, 0.72, 0.1], [57, 72, 0.62, 0.08],
+  [59, 78, 0.56, 0.08], [60, 91, 1.1, 0.18], [55, 70, 0.62, 0.1], [52, 58, 1.18, 0],
+], true, 22050);
