@@ -736,7 +736,13 @@ class AudioApp {
       else if (d1 === 67) this.soft(d2 / 127);
       else if (d1 === 66) this.sostenuto(d2 / 127);
       else if (d1 === 1 || d1 === 2 || d1 === 11) this.control(d1, d2 / 127);
-      else if (d1 === 123 || d1 === 120) this.piano?.allNotesOff();
+      else if (d1 === 123 || d1 === 120) {
+        // The solo engine is disconnected in Orchestra. Release this input's
+        // keys through their original routes, including octave moves and splits.
+        for (const m of held.notes) this.noteOff(m, 'midi');
+        held.notes.clear();
+        if (!this.route) this.piano?.allNotesOff();
+      }
     } else if (st === 0xe0) {
       // 14-bit pitch bend, centre 8192
       this.bend((((d2 << 7) | d1) - 8192) / 8192 * this.bendRange);
