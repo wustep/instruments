@@ -137,7 +137,13 @@ export class PartLevels {
     for (const e of events) {
       if (e.t > t) break;
       if (e.kind === 'cc') last.set(`${e.line}:${e.cc}`, e);
-      else if (e.kind === 'dyn') last.set(`${e.line}:d`, e);
+      else if (e.kind === 'pedal') {
+        // Several staves can drive one piano. Replay their last pedal
+        // positions in time order so the most recent one wins.
+        const key = `${e.line}:${e.cc}`;
+        last.delete(key);
+        last.set(key, e);
+      } else if (e.kind === 'dyn') last.set(`${e.line}:d`, e);
     }
     return [...last.values()];
   }

@@ -102,6 +102,18 @@ describe('a file’s controllers', () => {
     expect(lv.level([0, 1]).gain).toBe(1);
   });
 
+  it('a seek restores the pedals in last-change order across two piano staves', () => {
+    const ev: FileEvent[] = [
+      { t: 0, kind: 'pedal', cc: 64, value: 1, line: 0 },
+      { t: 1, kind: 'pedal', cc: 64, value: 0, line: 1 },
+      { t: 2, kind: 'pedal', cc: 67, value: 1, line: 1 },
+      { t: 3, kind: 'pedal', cc: 64, value: 0.7, line: 0 },
+      { t: 4, kind: 'pedal', cc: 66, value: 1, line: 0 },
+      { t: 5, kind: 'pedal', cc: 64, value: 0, line: 0 },
+    ];
+    expect(PartLevels.chase(ev, 4.5)).toEqual(ev.slice(1, 5));
+  });
+
   it('a resume chases the controllers: the last of each, per line, up to where it plays', () => {
     const ev: FileEvent[] = [
       { t: 0, kind: 'cc', cc: 7, value: 0.5, line: 0 },
