@@ -136,8 +136,8 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
   const raw: Raw[] = [];
   const names: string[] = [];
   const insts: string[] = [];
-  /** program changes per channel, in file order: [tick, program] */
-  const progs: [number, number][][] = Array.from({ length: 16 }, () => []);
+  /** program changes per channel, in file order: [tick, order, program] */
+  const progs: [number, number, number][][] = Array.from({ length: 16 }, () => []);
   /** time signatures: [tick, ticks per bar] */
   const meters: [number, number][] = [];
   /** … and as written (sheet/score.ts), with the key signatures */
@@ -223,7 +223,7 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
         raw.push({ tick, order: order++, key, ev: { kind: 'pedal', a: 121, b: 0 } });
         raw.push({ tick, order: order++, key, ev: { kind: 'cc', a: 11, b: 127 } });
         raw.push({ tick, order: order++, key, ev: { kind: 'cc', a: 1, b: 0 } });
-      } else if (type === 0xc0) progs[ch].push([tick, d1]);
+      } else if (type === 0xc0) progs[ch].push([tick, order++, d1]);
       if (tick > lastTickAll) lastTickAll = tick;
     }
     p = end;
@@ -258,7 +258,7 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
   // (poly: the most notes held together, for at least POLY_HOLD s, and in at least 1 % of the line: a grace
   // note over a held one, or a typesetter's lone overlap, does not make a melody two-part, so a wind
   // can still take it. `spans[k]`: how many times k notes sounded together that long)
-  const stats = keys.map(() => ({ pitches: [] as number[], held: new Map<number, number>(), n: 0, at: 0, spans: [] as number[], firstTick: -1 }));
+  const stats = keys.map(() => ({ pitches: [] as number[], held: new Map<number, number>(), n: 0, at: 0, spans: [] as number[], firstTick: -1, firstOrder: -1 }));
   const level = (s: (typeof stats)[number], t: number, n: number) => {
     if (s.n > 0 && t - s.at >= POLY_HOLD) s.spans[s.n] = (s.spans[s.n] ?? 0) + 1;
     s.n = n;
@@ -306,7 +306,10 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
       events.push({ t: sec, kind: 'on', midi: e.a, vel: e.b, line });
       tempi.add(usPerQ);
       if (s) {
-        if (s.firstTick < 0) s.firstTick = r.tick;
+        if (s.firstTick < 0) {
+          s.firstTick = r.tick;
+          s.firstOrder = r.order;
+        }
         s.pitches.push(e.a);
         s.held.set(e.a, (s.held.get(e.a) ?? 0) + 1);
         level(s, sec, s.n + 1);
@@ -338,8 +341,8 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
     const ch = k % 16;
     const pc = progs[ch];
     let program = -1;
-    for (const [t, v] of pc) {
-      if (t > s.firstTick) break;
+    for (const [t, at, v] of pc) {
+      if (t > s.firstTick || (t === s.firstTick && at > s.firstOrder)) break;
       program = v;
     }
     const sorted = [...s.pitches].sort((a, b) => a - b);
