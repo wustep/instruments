@@ -12,6 +12,10 @@ const play = (m: number, v: number, fs = FS) => {
 };
 
 describe('trumpet', () => {
+  it('keeps the low register in tune at 22.05 kHz', () => {
+    for (const m of [52, 55, 58, 62]) expect(Math.abs(play(m, 80, 22050).cents), String(m)).toBeLessThan(5);
+  });
+
   it('keeps the low register in tune at 96 kHz', () => {
     for (const m of [52, 55, 58, 62]) expect(Math.abs(play(m, 80, 96000).cents), String(m)).toBeLessThan(10);
   });

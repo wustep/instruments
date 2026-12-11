@@ -88,8 +88,12 @@ function makeCore(opts: InstrumentOptions): InstrumentCore & { process: PianoCor
       const make = (rate: number) => new TimpaniCore({ sampleRate: rate, params: opts.params as Partial<TimpaniParams>, dry: opts.dry, player: opts.player });
       return opts.sampleRate < 32000 ? oversampled(make, opts.sampleRate) : make(opts.sampleRate);
     }
-    case 'trumpet':
-      return new TrumpetCore({ sampleRate: opts.sampleRate, params: opts.params as Partial<TrumpetParams>, dry: opts.dry, player: opts.player });
+    case 'trumpet': {
+      // At 22.05 kHz the low register plays 34–41 cents flat and the
+      // high harmonics are attenuated. Use the tuned 44.1 kHz loop.
+      const make = (rate: number) => new TrumpetCore({ sampleRate: rate, params: opts.params as Partial<TrumpetParams>, dry: opts.dry, player: opts.player });
+      return opts.sampleRate < 32000 ? oversampled(make, opts.sampleRate) : make(opts.sampleRate);
+    }
     default:
       return new PianoCore({ sampleRate: opts.sampleRate, preset: opts.preset, params: opts.params as Partial<PianoParams>, maxVoices: opts.maxVoices, dry: opts.dry, designs: opts.designs, player: opts.player }) as unknown as InstrumentCore & { process: PianoCore['process'] };
   }
