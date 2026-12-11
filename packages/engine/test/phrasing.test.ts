@@ -19,3 +19,10 @@ for (const [id, midi] of [['oboe', 67], ['bassoon', 50]] as const) {
     expect(analyseTone(id, midi, 90, true).hnrDb).toBe(analyseTone(id, midi, 90, false).hnrDb);
   });
 }
+
+it('the bass hand moves less on a quiet written long note and opens up at forte', () => {
+  const soft = analyseTone('bass', 36, 30, true).vibDepth;
+  expect(soft).toBeGreaterThan(1);
+  expect(soft).toBeLessThan(analyseTone('bass', 36, 30, false).vibDepth / 2);
+  expect(analyseTone('bass', 36, 112, true).vibDepth).toBeGreaterThan(1.5 * soft);
+});

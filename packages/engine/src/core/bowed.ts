@@ -2073,6 +2073,16 @@ export class BowedCore implements InstrumentCore {
         const wdp = wd ? wd.vibDepth : hw * VIB_HAND.depth;
         s.vibPhase += 2 * Math.PI * s.vibRate * (wr ? 1 + wr * s.wv[0] : 1) * dt;
         cents = vibDepth * ramp * Math.sin(s.vibPhase) * (wdp ? Math.max(0, 1 + wdp * s.wv[1]) : 1);
+        // Iowa MIS: most double bass stops have little pitch swing.
+        // Leave room for a wider hand at forte and for the wheel.
+        if (!h && s.offAt >= 0 && this.modwheel < 0 && this.design.id === 'bass') {
+          const weight = clamp((s.velocity - 30) / 82, 0, 1);
+          const scale = 0.22 + 0.45 * weight ** 3;
+          // Leave short strokes alone. Narrowing them can change the
+          // string's speaking regime at the next bow change.
+          const sustain = clamp(((s.offAt - s.startedAt) / fs - 1.2) / 0.6, 0, 1);
+          cents *= 1 + (scale - 1) * sustain * clamp(this.params.human ?? 1, 0, 1);
+        }
         // (the hand as it vibrates now: the latest note's)
         if (s.startedAt >= lhFrom) {
           lhFrom = s.startedAt;
