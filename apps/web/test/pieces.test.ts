@@ -265,13 +265,20 @@ describe('orchestra: the pieces', () => {
     // The moving upper strings used to lift early on 749 changes. Count the
     // short spaces between strokes, leaving room for a breath at phrase ends.
     const { len } = notesAhead(song.events);
-    const ends = new Map<number, number>();
+    const previous = new Map<number, { midi: number; end: number; duration: number }>();
     let lifts = 0;
     song.events.forEach((e, i) => {
-      if (e.kind !== 'on' || e.line === undefined || e.line < 9 || e.line > 11) return;
-      const gap = e.t - (ends.get(e.line) ?? e.t);
-      if (gap > 0.018 && gap < 0.12) lifts++;
-      ends.set(e.line, e.t + len[i]);
+      if (e.kind !== 'on' || e.line === undefined) return;
+      const last = previous.get(e.line);
+      if (last) {
+        const gap = e.t - last.end;
+        if (e.line >= 9 && e.line <= 11 && gap > 0.018 && gap < 0.12) lifts++;
+        // Short notes use the time up to the next attack, allowing a bow
+        // change at the pulse. A repeated pitch must release before it speaks again.
+        if (last.duration < 0.15) expect(gap).toBeLessThan(0.005);
+        if (last.midi === e.midi) expect(gap).toBeGreaterThan(0);
+      }
+      previous.set(e.line, { midi: e.midi, end: e.t + len[i], duration: len[i] });
     });
     expect(lifts).toBeLessThan(50);
     seats.forEach((voice, i) => {

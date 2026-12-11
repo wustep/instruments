@@ -1413,10 +1413,10 @@
   "id": "soundings",
   "gainDb": 8.6,
   "seconds": 531,
-  "lufs": -21.08,
-  "lra": 15.8,
-  "peakDb": -2.82,
-  "prePeakDb": -3.96,
+  "lufs": -21.09,
+  "lra": 15.9,
+  "peakDb": -2.4,
+  "prePeakDb": -3.54,
   "busLimDb": 0,
   "busLimOver1": 0,
   "parts": [
@@ -1426,10 +1426,10 @@
      0
     ],
     "trimDb": 0,
-    "lufs": -29.14,
-    "inMixDb": -11.6,
-    "loudDb": -9.7,
-    "peakDb": -14.42
+    "lufs": -29.03,
+    "inMixDb": -11.5,
+    "loudDb": -9.6,
+    "peakDb": -14.26
    },
    {
     "voice": "oboe",
@@ -1437,10 +1437,10 @@
      1
     ],
     "trimDb": 0,
-    "lufs": -30.63,
-    "inMixDb": -8.9,
+    "lufs": -30.6,
+    "inMixDb": -8.7,
     "loudDb": -6,
-    "peakDb": -13.43
+    "peakDb": -13.91
    },
    {
     "voice": "clarinet",
@@ -1448,10 +1448,10 @@
      2
     ],
     "trimDb": 0,
-    "lufs": -30.96,
+    "lufs": -30.97,
     "inMixDb": -5.9,
     "loudDb": -5.1,
-    "peakDb": -16.44
+    "peakDb": -16.34
    },
    {
     "voice": "bassoon",
@@ -1459,10 +1459,10 @@
      3
     ],
     "trimDb": 0,
-    "lufs": -32.64,
+    "lufs": -32.54,
     "inMixDb": -13,
     "loudDb": -11.9,
-    "peakDb": -15.78
+    "peakDb": -15.76
    },
    {
     "voice": "horn",
@@ -1470,9 +1470,9 @@
      4
     ],
     "trimDb": 3,
-    "lufs": -30,
+    "lufs": -29.98,
     "inMixDb": -11.8,
-    "loudDb": -8.3,
+    "loudDb": -8.5,
     "peakDb": -10.11
    },
    {
@@ -1481,10 +1481,10 @@
      5
     ],
     "trimDb": 2.5,
-    "lufs": -32.52,
+    "lufs": -32.46,
     "inMixDb": -13.7,
     "loudDb": -12.1,
-    "peakDb": -11.81
+    "peakDb": -11.21
    },
    {
     "voice": "trumpet",
@@ -1492,10 +1492,10 @@
      6
     ],
     "trimDb": 0,
-    "lufs": -27.03,
+    "lufs": -26.99,
     "inMixDb": -10.9,
-    "loudDb": -7,
-    "peakDb": -13.05
+    "loudDb": -6.8,
+    "peakDb": -12.48
    },
    {
     "voice": "trombone",
@@ -1503,10 +1503,10 @@
      7
     ],
     "trimDb": 3,
-    "lufs": -33.03,
+    "lufs": -33.05,
     "inMixDb": -15.8,
-    "loudDb": -14.4,
-    "peakDb": -10.02
+    "loudDb": -14.5,
+    "peakDb": -10.44
    },
    {
     "voice": "timpani",
@@ -1514,10 +1514,10 @@
      8
     ],
     "trimDb": 4,
-    "lufs": -34.05,
-    "inMixDb": -16.1,
-    "loudDb": -14.5,
-    "peakDb": -9.97
+    "lufs": -34.44,
+    "inMixDb": -16.7,
+    "loudDb": -14.8,
+    "peakDb": -9.68
    },
    {
     "voice": "violin",
@@ -1525,8 +1525,8 @@
      9
     ],
     "trimDb": -1.5,
-    "lufs": -26.66,
-    "inMixDb": -7.1,
+    "lufs": -26.71,
+    "inMixDb": -7.4,
     "loudDb": -5.6,
     "peakDb": -11.31
    },
@@ -1536,10 +1536,10 @@
      10
     ],
     "trimDb": 0,
-    "lufs": -30.46,
-    "inMixDb": -10.5,
+    "lufs": -30.48,
+    "inMixDb": -10.4,
     "loudDb": -9.6,
-    "peakDb": -12.25
+    "peakDb": -12.33
    },
    {
     "voice": "viola",
@@ -1550,7 +1550,7 @@
     "lufs": -29.82,
     "inMixDb": -9.3,
     "loudDb": -8.1,
-    "peakDb": -13.04
+    "peakDb": -12.5
    },
    {
     "voice": "cello",
@@ -1558,10 +1558,10 @@
      12
     ],
     "trimDb": 0,
-    "lufs": -30.67,
+    "lufs": -30.69,
     "inMixDb": -9.5,
     "loudDb": -8.9,
-    "peakDb": -11.26
+    "peakDb": -11.16
    },
    {
     "voice": "bass",
@@ -1569,10 +1569,10 @@
      13
     ],
     "trimDb": 2,
-    "lufs": -32.11,
-    "inMixDb": -12.1,
-    "loudDb": -11.1,
-    "peakDb": -16.23
+    "lufs": -32.1,
+    "inMixDb": -12.2,
+    "loudDb": -11,
+    "peakDb": -15.89
    }
   ]
  },

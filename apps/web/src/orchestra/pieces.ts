@@ -254,7 +254,7 @@ export const PIECES: Piece[] = [
     file: 'astra-soundings.mid',
     source: 'https://github.com/wustep/instruments#license',
     credit: 'Soundings, a symphony in three movements for fourteen players (8 minutes 51 seconds). Cross Sea sets a horn call against the unequal beats of 5/4. Below the Keel draws it out into a song for the cello, a tritone away. Landfall brings the two together in a dance in 6/8. Four woodwinds, two horns, trumpet, trombone, timpani and five string parts. Written for these instruments by GPT-6.3 Astra (OpenAI), 2026. CC0 1.0: given to the public domain.',
-    sha256: 'e8b69e89a201735843d93b0a9377d1509b4f6ab3e9f6f11381bfcf9ac20ac918',
+    sha256: '9812e63f55faaf7b4cac3d3aa35f21f945ae0ab07fef8408bc71e6f97c285047',
     gain: 8.6,
     path: 'soundings',
     parts: [
