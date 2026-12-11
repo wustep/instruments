@@ -137,7 +137,13 @@ export class PartLevels {
     for (const e of events) {
       if (e.t > t) break;
       if (e.kind === 'cc') last.set(`${e.line}:${e.cc}`, e);
-      else if (e.kind === 'dyn') last.set(`${e.line}:d`, e);
+      else if (e.kind === 'pedal') {
+        // Several staves can drive one piano. Replay their last pedal
+        // positions in time order so the most recent one wins.
+        const key = `${e.line}:${e.cc}`;
+        last.delete(key);
+        last.set(key, e);
+      } else if (e.kind === 'dyn') last.set(`${e.line}:d`, e);
     }
     return [...last.values()];
   }
@@ -853,7 +859,7 @@ export function express(song: MidiSong): Expressed {
   });
   const events: FileEvent[] = song.events.map((e, i) => (e.kind === 'on' && vel.has(i) ? { ...e, vel: vel.get(i)! } : e));
   // merged in time; at one instant a swell's end before the note that follows it
-  const rank = (e: FileEvent) => (e.kind === 'on' ? 1 : 0);
+  const rank = (e: FileEvent) => (e.kind === 'on' ? 1 : e.kind === 'off' && e.tap ? 2 : 0);
   const all = events.map((e, i) => ({ e, i })).concat(dyn.map((e, i) => ({ e, i: events.length + i })));
   all.sort((a, b) => a.e.t - b.e.t || rank(a.e) - rank(b.e) || a.i - b.i);
   return done(
@@ -866,7 +872,7 @@ export function express(song: MidiSong): Expressed {
  *  everything else after it (in time order: the clock never runs back) */
 function onClock(events: FileEvent[], c: Clock): FileEvent[] {
   return events.map((e) => {
-    const ends = e.kind === 'off' || (e.kind === 'pedal' && e.value < 0.5) || (e.kind === 'dyn' && e.value === 0);
+    const ends = (e.kind === 'off' && !e.tap) || (e.kind === 'pedal' && e.value < 0.5) || (e.kind === 'dyn' && e.value === 0);
     return { ...e, t: ends ? c.off(e.t) : c.on(e.t) };
   });
 }

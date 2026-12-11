@@ -390,7 +390,10 @@ export class OboeCore implements InstrumentCore {
     this.room.configure(this.params.room, this.params.seat);
     // matched to the flute: the median mf note B♭4–E6 as loud as the flute's (the recordings' absolute
     // levels are their microphone's gain; the two winds sit side by side in the woodwind section)
-    this.gain = 0.266 * this.params.volume;
+    // Radiation differentiates flow. Convert the per-sample difference
+    // to the time step of the nearest calibrated rate.
+    const rate = fs / clamp(fs, 44100, 48000);
+    this.gain = 0.266 * this.params.volume * rate;
   }
 
   /** measured voicing table (scripts/tune-oboe.ts): cents the bare model plays sharp, by sample rate */

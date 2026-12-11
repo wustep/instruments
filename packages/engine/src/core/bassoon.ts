@@ -431,7 +431,10 @@ export class BassoonCore implements InstrumentCore {
     // matched to the oboe: the median mf note B♭1–E5 as loud as the oboe's B♭3–A6 (−22.6 dB dry; the
     // recordings' absolute levels are their microphone's gain; the double reeds sit side by side in the
     // woodwind section)
-    this.gain = 0.700 * this.params.volume;
+    // Radiation differentiates flow. Convert the per-sample difference
+    // to the time step of the nearest calibrated rate.
+    const rate = fs / clamp(fs, 44100, 48000);
+    this.gain = 0.700 * this.params.volume * rate;
   }
 
   /** the formant's gain for the note (g1 at B♭1 … g1Top at E5), written into its section in place (no

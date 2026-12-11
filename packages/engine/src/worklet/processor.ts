@@ -219,11 +219,12 @@ class InstrumentProcessor extends AudioWorkletProcessor {
         // of these, with the held notes' ends between them, due on the instant and not yet played. The second
         // took them too, and a flute, a bow or a reed went on sounding after Stop.)
         const forgetAhead = (core: unknown) => {
-          const c = core as { queue?: { frame: number; ev: { type?: string; velocity?: number } }[]; frame: number };
+          const c = core as { queue?: { frame: number; ev: { type?: string; velocity?: number } }[]; frame: number; queueFrame?: number };
           const q = c.queue;
           if (!q) return;
+          const now = c.queueFrame ?? c.frame;
           let kept = 0;
-          for (const e of q) if (e.frame <= c.frame && (LETS_GO.has(e.ev.type ?? '') || (e.ev.type === 'noteOn' && !((e.ev.velocity ?? 0) > 0)))) q[kept++] = e;
+          for (const e of q) if (e.frame <= now && (LETS_GO.has(e.ev.type ?? '') || (e.ev.type === 'noteOn' && !((e.ev.velocity ?? 0) > 0)))) q[kept++] = e;
           q.length = kept;
         };
         forgetAhead(this.core);

@@ -51,9 +51,15 @@ export function createCore(opts: InstrumentOptions): InstrumentCore & { process:
 function makeCore(opts: InstrumentOptions): InstrumentCore & { process: PianoCore['process'] } {
   const id = opts.instrument ?? 'piano';
   switch (id) {
-    case 'violin':
-    case 'viola':
     case 'cello':
+    case 'violin': {
+      // At 22.05–32 kHz the shortest stopped string can settle over two
+      // semitones flat under a hard bow. On the cello a 205 Hz mode can
+      // dominate the top notes at 22.05 kHz. Give both longer delay lines.
+      const make = (rate: number) => new BowedCore({ sampleRate: rate, instrument: id, params: opts.params as Partial<BowedParams>, dry: opts.dry, player: opts.player });
+      return opts.sampleRate < 32000 || (id === 'violin' && opts.sampleRate === 32000) ? oversampled(make, opts.sampleRate) : make(opts.sampleRate);
+    }
+    case 'viola':
     case 'bass':
       return new BowedCore({ sampleRate: opts.sampleRate, instrument: id, params: opts.params as Partial<BowedParams>, dry: opts.dry, player: opts.player });
     case 'flute': {
@@ -77,8 +83,12 @@ function makeCore(opts: InstrumentOptions): InstrumentCore & { process: PianoCor
       return new GlockenspielCore({ sampleRate: opts.sampleRate, params: opts.params as Partial<GlockParams>, dry: opts.dry, player: opts.player });
     case 'tuba':
       return new TubaCore({ sampleRate: opts.sampleRate, params: opts.params as Partial<TubaParams>, dry: opts.dry, player: opts.player });
-    case 'timpani':
-      return new TimpaniCore({ sampleRate: opts.sampleRate, params: opts.params as Partial<TimpaniParams>, dry: opts.dry, player: opts.player });
+    case 'timpani': {
+      // Below 32 kHz a hard stroke can add energy during felt contact (at 22.05 kHz
+      // the mallet rebounded at 3× its incoming speed). Keep the contact step small.
+      const make = (rate: number) => new TimpaniCore({ sampleRate: rate, params: opts.params as Partial<TimpaniParams>, dry: opts.dry, player: opts.player });
+      return opts.sampleRate < 32000 ? oversampled(make, opts.sampleRate) : make(opts.sampleRate);
+    }
     case 'trumpet':
       return new TrumpetCore({ sampleRate: opts.sampleRate, params: opts.params as Partial<TrumpetParams>, dry: opts.dry, player: opts.player });
     default:

@@ -1099,7 +1099,18 @@ export class BowedCore implements InstrumentCore {
       }
       P += (num / 3) * P;
     }
-    return Math.max(8, P - onePolePhaseDelay(s.lossA, w));
+    const delay = Math.max(8, P - onePolePhaseDelay(s.lossA, w));
+    // At 44.1 kHz (also the 2× renderer at 22.05), the last three
+    // stopped notes have fewer than 19 samples per period. The phase
+    // estimate leaves them flat, increasingly so under a hard bow.
+    if (this.id === 'violin' && this.fs === 44100 && s.midi >= 98) {
+      const cents = 6 + 9 * clamp((s.velocity - 60) / 58, 0, 1);
+      // Beyond +12 cents of combined placement and correction the short
+      // loop can lock onto a lower mode (−230 cents on a high desk).
+      const headroom = 12 - s.place - 100 * this.tune;
+      return delay * Math.pow(2, -Math.min(cents, headroom) / 1200);
+    }
+    return delay;
   }
 
   private retune(s: BowedString): void {
@@ -1254,8 +1265,8 @@ export class BowedCore implements InstrumentCore {
           // back, the bow keeps going), as the flute and trumpet return to the last held note
           const back = s.displaced.pop();
           if (back) {
-            this.setStopped(s, back.midi, false);
             s.velocity = back.velocity;
+            this.setStopped(s, back.midi, false);
             this.bowTargets(s, back.velocity);
             if (this.dyn) this.dynTargets(s);
             s.dynApplied = this.dyn;

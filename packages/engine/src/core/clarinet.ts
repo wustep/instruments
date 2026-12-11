@@ -394,7 +394,10 @@ export class ClarinetCore implements InstrumentCore {
     this.room.configure(this.params.room, this.params.seat);
     // matched to the oboe beside it: the median mf note D4–E6 as loud (−20.9 dB dry; the recordings'
     // absolute levels are their microphone's gain)
-    this.gain = 1.27 * this.params.volume;
+    // Radiation differentiates flow. Convert the per-sample difference
+    // to the time step of the nearest calibrated rate.
+    const rate = fs / clamp(fs, 44100, 48000);
+    this.gain = 1.27 * this.params.volume * rate;
   }
 
   /** measured voicing table (scripts/tune-clarinet.ts): cents the bare model plays sharp at mf (velocity

@@ -9,7 +9,7 @@
 // much idle as playing) and put back when the ensemble goes.
 
 import { createInstrument, foresees, isBowed, PLAYBACK_DB, pianoKeySummary, processorUrl, type KeySummary, type Piano, type VisualFrame } from '@piano-model/engine';
-import { audio, fetchDesigns, restLevel, sendLevel, type Route } from '../audio.ts';
+import { aftertouch, audio, fetchDesigns, restLevel, sendLevel, type Route } from '../audio.ts';
 import { modLines, PartLevels, volumeRef } from '../expression.ts';
 import type { FileEvent, MidiLine, MidiSong } from '../midi-file.ts';
 import { addPart, autoPlan, deskOf, fitLineup, fitsStage, isKeyboard, lineupOf, lineupPlan, mayBecome, placeNote, planOf, playersOf, playsNote, reassign, removePart, setPartLines, setPartVoice, setRoute, shiftsOf, tromboneSizeOf, voiceFromName, voiceFromProgram, VOICE_INFO, VOICES, type Plan, type TromboneSize, type Voice } from './assign.ts';
@@ -696,7 +696,12 @@ class Ensemble implements Route {
     this.timers.clear();
     for (const p of this.parts) {
       this.dropNotes(p);
-      if (isKeyboard(p.voice)) p.engine?.sustain(0);
+      // A file can pedal a piano even when the live keys play another seat.
+      if (isKeyboard(p.voice)) {
+        p.engine?.sustain(0);
+        p.engine?.sostenuto(0);
+        p.engine?.softPedal(0);
+      }
     }
   }
 
@@ -773,7 +778,20 @@ class Ensemble implements Route {
     this.hand[kind] = v;
     for (const p of this.handParts()) this.pedalTo(p, kind, v);
   }
+  silenceKeys(): void {
+    for (const p of this.handParts()) p.engine?.allNotesOff();
+  }
+  aftertouch(value: number): void {
+    for (const p of this.handParts()) if (p.engine) aftertouch(p.engine, value);
+  }
   control(cc: number, v: number): void {
+    // CC1, CC2 and CC11 drive one pressure control. A handover must
+    // restore only the last value, including a controller reset.
+    if (cc === 1 || cc === 2 || cc === 11) {
+      this.hand.cc.delete(1);
+      this.hand.cc.delete(2);
+      this.hand.cc.delete(11);
+    }
     this.hand.cc.set(cc, v);
     for (const p of this.handParts()) if (!isKeyboard(p.voice)) p.engine?.control(cc, v);
   }

@@ -131,6 +131,28 @@ describe('AudioWorklet processor (fake global scope)', () => {
 // returning true keeps a node alive. Told so, it stops: silence, and process() returns false, which lets
 // the browser stop calling it.
 describe('a file stopped lets go of what it held', () => {
+  it('at 22.05 kHz the oversampled flute keeps a due release but forgets a future one', () => {
+    const fs = g.sampleRate;
+    try {
+      g.sampleRate = 22050;
+      const p = new Ctor({ processorOptions: { instrument: 'flute' } });
+      const off = { type: 'noteOff', midi: 76 };
+      p.port.deliver({ type: 'event', event: { type: 'noteOn', midi: 76, velocity: 108 } });
+      const held = run(p, 80).peak;
+      p.port.deliver({ type: 'event', event: off, time: g.currentFrame / g.sampleRate + 0.1 });
+      p.port.deliver({ type: 'clearScheduled' });
+      run(p, 40);
+      expect(of(p, 'sounding').at(-1).notes).toEqual([76]);
+      p.port.deliver({ type: 'event', event: off });
+      p.port.deliver({ type: 'clearScheduled' });
+      run(p, 220);
+      expect(of(p, 'sounding').at(-1).notes).toEqual([]);
+      expect(run(p, 40).peak).toBeLessThan(0.1 * held);
+    } finally {
+      g.sampleRate = fs;
+    }
+  });
+
   // (Stop is a pause and then a stop: clear, the held notes' ends, clear again, all on one instant)
   for (const [inst, midi] of [['flute', 76], ['cello', 50], ['oboe', 70]] as const)
     it(`${inst}: a held note let go between two clears is let go; a note still to come is forgotten`, () => {

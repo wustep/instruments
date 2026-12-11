@@ -213,7 +213,17 @@ test('Web MIDI: hot-plug, notes, continuous sustain (CC64), sostenuto (CC66) and
   await expect(page.locator('.key[data-midi="60"]')).toHaveClass(/down/);
   await page.evaluate(() => (window as any).__midi.send([0x80, 60, 0]));
   await expect(page.locator('.key[data-midi="60"]')).not.toHaveClass(/down/);
+  await page.evaluate(() => (window as any).__midi.send([0xb0, 121, 0]));
+  await expect.poll(() => page.evaluate(() => {
+    const s = (window as any).__piano.lastStats;
+    return [s.sustain, s.middle, s.soft];
+  })).toEqual([0, 0, 0]);
   // strings: pitch bend, mod wheel (bow pressure), aftertouch (vibrato) reach the instrument
+  await page.evaluate(async () => {
+    await (window as any).__piano.setInstrument('trumpet');
+    (window as any).__midi.send([0xd0, 90]);
+  });
+  expect(await page.evaluate(() => (window as any).__piano.piano.params.vibrato)).toBeCloseTo(0.01 * 90 / 127, 6);
   await page.evaluate(async () => {
     await (window as any).__piano.setInstrument('violin');
     const m = (window as any).__midi;
@@ -2159,6 +2169,34 @@ test('automatic expression: a hairpin by the hairline, on by default; a flat fil
   expect(errors).toEqual([]);
 });
 
+test('file pedals on an orchestra piano follow pause, seek and stop while the keys play another seat', async ({ page }) => {
+  await page.goto('/');
+  const duo = dynFile([
+    { name: 'Piano', pitches: [60, 64, 67], beats: 4, vel: () => 80, cc: [[60, 64, 127], [60, 66, 127], [60, 67, 127]] },
+    { name: 'Violin', pitches: [72, 76, 79], beats: 4, vel: () => 80 },
+  ]);
+  await page.evaluate(b => (window as any).__player.load(new Uint8Array(b).buffer), duo);
+  const pedals = () => page.evaluate(() => {
+    const f = (window as any).__orchestra.ensemble.parts.find((p: any) => p.voice === 'grand')?.frame;
+    return [f?.sustain, f?.middle, f?.soft];
+  });
+  await expect.poll(pedals, { timeout: 15000 }).toEqual([1, 1, 1]);
+  await page.evaluate(() => {
+    const e = (window as any).__orchestra.ensemble;
+    e.setKeysTo([e.lineup.indexOf('violin')]);
+    (window as any).__player.pause();
+  });
+  await expect.poll(pedals).toEqual([0, 0, 0]);
+  await page.evaluate(() => {
+    const p = (window as any).__player;
+    p.seek(2);
+    return p.play();
+  });
+  await expect.poll(pedals).toEqual([1, 1, 1]);
+  await page.evaluate(() => (window as any).__player.stop());
+  await expect.poll(pedals).toEqual([0, 0, 0]);
+});
+
 test('a file’s volume and expression reach the instrument that plays the line, alone or in an ensemble, and let go when it stops', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/');
@@ -2473,6 +2511,16 @@ test('orchestra by hand: the ensemble toggle, instruments counted in; the keys p
   });
   const heard = () => page.evaluate(() => (window as any).__heard.map((s: Set<number>) => [...s].sort((a, b) => a - b)));
   const held = () => page.evaluate(() => (window as any).__orchestra.ensemble.parts.map((p: any) => [...p.down].sort((a: number, b: number) => a - b)));
+  // All Notes Off respects sustain. All Sound Off also releases the pedal.
+  await page.evaluate(() => (window as any).__midi.send([0xb0, 64, 127]));
+  // The input sends a bulk release instead of individual note-offs.
+  for (const cc of [123, 120]) {
+    await page.evaluate(() => (window as any).__midi.send([0x90, 43, 90]));
+    expect(await held()).toEqual([[67], [], [], []]);
+    await page.evaluate(n => (window as any).__midi.send([0xb0, n, 0]), cc);
+    expect(await held()).toEqual([[], [], [], []]);
+    expect(await page.evaluate(() => (window as any).__orchestra.ensemble.parts[0].sustain)).toBe(cc === 123 ? 1 : 0);
+  }
   // a key: on the flute alone (G2 moved into its range)
   await page.evaluate(() => (window as any).__piano.noteOn(43, 90, 'keys'));
   expect(await held()).toEqual([[67], [], [], []]);
@@ -2487,6 +2535,14 @@ test('orchestra by hand: the ensemble toggle, instruments counted in; the keys p
   await page.evaluate(() => (window as any).__midi.send([0x90, 72, 90]));
   expect(await held()).toEqual([[72], [], [], [72]]);
   await expect.poll(async () => (await heard()).map((s: number[]) => s.includes(72)), { timeout: 3000 }).toEqual([true, false, false, true]);
+  // Each instrument under the keys takes aftertouch in its own units.
+  const depths = await page.evaluate(() => {
+    (window as any).__midi.send([0xd0, 127]);
+    return (window as any).__orchestra.ensemble.parts.map((p: any) => p.engine.params.vibrato);
+  });
+  expect(depths[0]).toBe(0.15);
+  expect(depths[3]).toBe(35);
+  expect(depths[1]).not.toBe(35);
   // the pedal (CC64) goes where the keys go, and leaves an instrument with them
   await page.evaluate(() => (window as any).__midi.send([0xb0, 64, 127]));
   const sus = () => page.evaluate(() => (window as any).__orchestra.ensemble.parts.map((p: any) => p.sustain));

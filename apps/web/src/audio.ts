@@ -118,11 +118,24 @@ export interface Route {
   pedal(kind: 'sustain' | 'soft' | 'sostenuto', v: number): void;
   control(cc: number, v: number): void;
   bend(semitones: number): void;
+  aftertouch(value: number): void;
+  silenceKeys(): void;
   setParams(p: Record<string, unknown>): void;
   schedule(e: FileEvent, at: number): void;
   /** a file's note to come (it begins at context time `at` and lasts `dur` s), for the bows that will play it */
   foresee(e: FileEvent & { kind: 'on' }, at: number, dur: number, dyn: number): void;
   stopFile(): void;
+}
+
+/** Aftertouch is in cents on a string, a fraction on a wind or brass
+ *  instrument, and controls the roll on struck percussion. */
+export function aftertouch(engine: Piano, value: number): void {
+  const family = INSTRUMENT_INFO[engine.instrument].family;
+  if (family === 'percussion' || family === 'mallet') engine.setParams({ roll: value });
+  else if (family === 'bowed') engine.setParams({ vibrato: 35 * value });
+  else if (family === 'brass') engine.setParams({ vibrato: 0.01 * value });
+  else if (family === 'wind') engine.setParams({ vibrato: 0.15 * value });
+  else if (family === 'reed') engine.setParams({ vibrato: 0.1 * value });
 }
 
 /** A file's dynamics to one engine at context time `at` (expression.ts): the volume and expression on
@@ -705,11 +718,17 @@ class AudioApp {
     this.midiHeld.delete(id);
     if (!h) return;
     for (const m of h.notes) this.noteOff(m, 'midi');
-    if (h.touched) {
-      this.sustain(0);
-      this.soft(0);
-      this.sostenuto(0);
-      this.bend(0);
+    if (h.touched) this.resetMidiControllers();
+  }
+
+  private resetMidiControllers(): void {
+    this.sustain(0);
+    this.soft(0);
+    this.sostenuto(0);
+    this.bend(0);
+    if (this.handPressure !== null) {
+      this.control(1, CC_REST);
+      this.handPressure = null;
     }
   }
 
@@ -736,19 +755,27 @@ class AudioApp {
       else if (d1 === 67) this.soft(d2 / 127);
       else if (d1 === 66) this.sostenuto(d2 / 127);
       else if (d1 === 1 || d1 === 2 || d1 === 11) this.control(d1, d2 / 127);
-      else if (d1 === 123 || d1 === 120) this.piano?.allNotesOff();
+      else if (d1 === 121) this.resetMidiControllers();
+      else if (d1 === 123 || d1 === 120) {
+        // The solo engine is disconnected in Orchestra. Release this input's
+        // keys through their original routes, including octave moves and splits.
+        for (const m of held.notes) this.noteOff(m, 'midi');
+        held.notes.clear();
+        // All Notes Off behaves like lifting the keys. All Sound Off
+        // also damps notes already released under either holding pedal.
+        if (d1 === 120) {
+          this.sustain(0);
+          this.sostenuto(0);
+          if (this.route) this.route.silenceKeys();
+          else this.piano?.allNotesOff();
+        }
+      }
     } else if (st === 0xe0) {
       // 14-bit pitch bend, centre 8192
       this.bend((((d2 << 7) | d1) - 8192) / 8192 * this.bendRange);
     } else if (st === 0xd0) {
-      // channel aftertouch: vibrato depth (strings: cents, flute: breath modulation)
-      const v = d1 / 127;
-      if (this.instrument === 'flute') this.setParams({ vibrato: 0.15 * v });
-      else if (this.instrument === 'oboe' || this.instrument === 'clarinet' || this.instrument === 'bassoon') this.setParams({ vibrato: 0.1 * v });
-      else if (this.instrument === 'horn' || this.instrument === 'trombone' || this.instrument === 'tuba') this.setParams({ vibrato: 0.01 * v });
-      // (the timpani and the glockenspiel: pressing into the key rolls it)
-      else if (this.instrument === 'timpani' || this.instrument === 'glockenspiel') this.setParams({ roll: v });
-      else if (this.instrument !== 'piano') this.setParams({ vibrato: 35 * v });
+      if (this.route) this.route.aftertouch(d1 / 127);
+      else if (this.piano) aftertouch(this.piano, d1 / 127);
     }
   }
 }

@@ -182,8 +182,8 @@ const CARRY = 0.01;
  *  dynamics, told ahead as lasting 140, 280 and 500 ms, at 44.1 and 48 kHz (1332 notes), 21 were not on
  *  their pitch over their second half (F6 and G6 of 140 ms at every dynamic, 40–180 ¢ sharp and half
  *  periodic; E♭6 pp of 280 ms on its tube's fourth mode at 44.1 kHz), and none is with it. A note from
- *  silence that nothing told of (a key in the hand, the long tone the recordings were fitted on and the
- *  judge hears) is played without it, as before, bit-identical. */
+ *  silence played by hand can also settle on the fourth mode instead of the third at 48 and 96 kHz.
+ *  The player opens the same vent there. The bare model the recordings were fitted on stays unchanged. */
 const VENT = 0.2;
 const VENT_OPEN = 0.01;
 /** tongued over the breath (mono.ts): the tongue lets the air go again in this long (s) */
@@ -623,8 +623,8 @@ export class FluteCore implements InstrumentCore {
     } else if (a.kind === 'tongue') {
       const fresh = this.level < 1e-3;
       this.setNote(m, fresh);
-      // (a file's note, told ahead: its vent is open from its first sample, VENT)
-      if (fresh && a.len < Infinity && vented(m)) this.ventTo = this.ventG = VENT;
+      const thirdRegister = this.human > 0 && m >= 86 && this.fs >= 48000;
+      if (fresh && (a.len < Infinity || thirdRegister) && vented(m)) this.ventTo = this.ventG = VENT;
       this.pTarget = 1;
       this.lick.reset();
       // a note known to be short is tongued to speak within a share of its length (mono.ts): the breath

@@ -12,7 +12,8 @@
 export type FileEvent =
   /** `div`: the note's voice in its line (divide): 0 the top one, 1 the next … */
   | { t: number; kind: 'on'; midi: number; vel: number; line?: number; div?: number }
-  | { t: number; kind: 'off'; midi: number; line?: number; div?: number }
+  /** A tap ends on its own start tick, after its attack even at a phrase break. */
+  | { t: number; kind: 'off'; midi: number; line?: number; div?: number; tap?: true }
   | { t: number; kind: 'pedal'; cc: 64 | 66 | 67; value: number; line?: number }
   /** a controller that carries dynamics, 0…1 (value / 127): CC7 volume, CC11 expression, CC1 mod wheel */
   | { t: number; kind: 'cc'; cc: FileCC; value: number; line?: number }
@@ -131,12 +132,12 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
   const ppq = division & 0x7fff;
   const smpteTps = smpte ? -((division >> 8) - 256 || -25) * (division & 0xff) : 0;
 
-  type Raw = { tick: number; order: number; key: number; ev: { kind: 'on' | 'off' | 'pedal' | 'cc' | 'tempo' | 'bar'; a: number; b: number } };
+  type Raw = { tick: number; order: number; key: number; ev: { kind: 'on' | 'off' | 'tap' | 'release' | 'pedal' | 'cc' | 'tempo' | 'bar'; a: number; b: number } };
   const raw: Raw[] = [];
   const names: string[] = [];
   const insts: string[] = [];
-  /** program changes per channel, in file order: [tick, program] */
-  const progs: [number, number][][] = Array.from({ length: 16 }, () => []);
+  /** program changes per channel, in file order: [tick, order, program] */
+  const progs: [number, number, number][][] = Array.from({ length: 16 }, () => []);
   /** time signatures: [tick, ticks per bar] */
   const meters: [number, number][] = [];
   /** … and as written (sheet/score.ts), with the key signatures */
@@ -194,7 +195,8 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
         continue;
       }
       if (b === 0xf0 || b === 0xf7) {
-        p += vlq();
+        const length = vlq(); // advances p to the first payload byte
+        p += length;
         continue;
       }
       const type = b & 0xf0;
@@ -203,15 +205,20 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
       const d2 = type === 0xc0 || type === 0xd0 ? 0 : d.getUint8(p++);
       if (ch === 9) continue;
       const key = tr * 16 + ch;
-      if (type === 0x90 && d2 > 0) raw.push({ tick, order: order++, key, ev: { kind: 'on', a: d1, b: d2 } });
-      else if (type === 0x80 || (type === 0x90 && d2 === 0)) raw.push({ tick, order: order++, key, ev: { kind: 'off', a: d1, b: 0 } });
-      else if (type === 0xb0 && (d1 === 64 || d1 === 66 || d1 === 67)) raw.push({ tick, order: order++, key, ev: { kind: 'pedal', a: d1, b: d2 } });
+      if (type === 0x90 && d2 > 0) {
+        raw.push({ tick, order: order++, key, ev: { kind: 'on', a: d1, b: d2 } });
+      } else if (type === 0x80 || type === 0x90) {
+        raw.push({ tick, order: order++, key, ev: { kind: 'off', a: d1, b: 0 } });
+      } else if (type === 0xb0 && (d1 === 120 || d1 === 123)) {
+        raw.push({ tick, order: order++, key, ev: { kind: 'release', a: d1, b: 0 } });
+      } else if (type === 0xb0 && (d1 === 64 || d1 === 66 || d1 === 67)) raw.push({ tick, order: order++, key, ev: { kind: 'pedal', a: d1, b: d2 } });
       else if (type === 0xb0 && (d1 === 1 || d1 === 7 || d1 === 11)) raw.push({ tick, order: order++, key, ev: { kind: 'cc', a: d1, b: d2 } });
       // reset all controllers: expression back to full, the mod wheel to rest (the volume stays)
       else if (type === 0xb0 && d1 === 121) {
+        raw.push({ tick, order: order++, key, ev: { kind: 'pedal', a: 121, b: 0 } });
         raw.push({ tick, order: order++, key, ev: { kind: 'cc', a: 11, b: 127 } });
         raw.push({ tick, order: order++, key, ev: { kind: 'cc', a: 1, b: 0 } });
-      } else if (type === 0xc0) progs[ch].push([tick, d1]);
+      } else if (type === 0xc0) progs[ch].push([tick, order++, d1]);
       if (tick > lastTickAll) lastTickAll = tick;
     }
     p = end;
@@ -229,24 +236,49 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
       t = m < meters.length && meters[m][0] < next ? meters[m][0] : next;
     }
   }
+  // Pair in time and file order, before sorting releases ahead of
+  // re-strikes. A channel-wide release may be in another track.
+  const starts = new Map<number, number[]>();
+  raw.sort((x, y) => x.tick - y.tick || x.order - y.order);
+  const ends: Raw[] = [];
+  for (const { tick, order, key, ev } of raw) {
+    const pitch = key * 128 + ev.a;
+    if (ev.kind === 'on') {
+      const q = starts.get(pitch);
+      if (q) q.push(tick);
+      else starts.set(pitch, [tick]);
+    } else if (ev.kind === 'off') {
+      const q = starts.get(pitch);
+      if (q?.shift() === tick) ev.kind = 'tap';
+      if (!q?.length) starts.delete(pitch);
+    } else if (ev.kind === 'release') {
+      for (const [p, q] of starts) {
+        const lineKey = Math.floor(p / 128);
+        if (lineKey % 16 !== key % 16) continue;
+        for (const start of q) ends.push({ tick, order, key: lineKey, ev: { kind: start === tick ? 'tap' : 'off', a: p % 128, b: 0 } });
+        starts.delete(p);
+      }
+    }
+  }
+  for (const end of ends) raw.push(end);
   // same tick: tempo first, then note-offs (a repeated note re-strikes), then the rest
-  const rank = { tempo: 0, bar: 1, off: 2, pedal: 3, cc: 4, on: 5 } as const;
+  const rank = { tempo: 0, bar: 1, off: 2, release: 3, pedal: 3, cc: 4, on: 5, tap: 6 } as const;
   raw.sort((x, y) => x.tick - y.tick || rank[x.ev.kind] - rank[y.ev.kind] || x.order - y.order);
 
   // the lines, in the order of their tracks and channels (a file's own score order)
   const keys = [...new Set(raw.filter((r) => r.ev.kind === 'on').map((r) => r.key))].sort((a, b) => a - b);
   const lineOf = new Map(keys.map((k, i) => [k, i]));
   /** a controller's lines: its own, or (a track with no notes on its channel) every line on that channel */
-  const ccLines = (key: number): (number | undefined)[] => {
+  const ccLines = (key: number, all = false): (number | undefined)[] => {
     const own = lineOf.get(key);
-    if (own !== undefined) return [own];
+    if (!all && own !== undefined) return [own];
     const same = keys.flatMap((k, i) => (k % 16 === key % 16 ? [i] : []));
     return same.length ? same : [undefined];
   };
   // (poly: the most notes held together, for at least POLY_HOLD s, and in at least 1 % of the line: a grace
   // note over a held one, or a typesetter's lone overlap, does not make a melody two-part, so a wind
   // can still take it. `spans[k]`: how many times k notes sounded together that long)
-  const stats = keys.map(() => ({ pitches: [] as number[], held: new Map<number, number>(), n: 0, at: 0, spans: [] as number[], firstTick: -1 }));
+  const stats = keys.map(() => ({ pitches: [] as number[], held: new Map<number, number>(), n: 0, at: 0, spans: [] as number[], firstTick: -1, firstOrder: -1 }));
   const level = (s: (typeof stats)[number], t: number, n: number) => {
     if (s.n > 0 && t - s.at >= POLY_HOLD) s.spans[s.n] = (s.spans[s.n] ?? 0) + 1;
     s.n = n;
@@ -268,6 +300,7 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
   };
 
   const events: FileEvent[] = [];
+  const downPedals = new Set<string>();
   const bars: number[] = [];
   let usPerQ = 500000;
   let lastTick = 0;
@@ -293,27 +326,49 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
       events.push({ t: sec, kind: 'on', midi: e.a, vel: e.b, line });
       tempi.add(usPerQ);
       if (s) {
-        if (s.firstTick < 0) s.firstTick = r.tick;
+        if (s.firstTick < 0) {
+          s.firstTick = r.tick;
+          s.firstOrder = r.order;
+        }
         s.pitches.push(e.a);
         s.held.set(e.a, (s.held.get(e.a) ?? 0) + 1);
         level(s, sec, s.n + 1);
       }
-    } else if (e.kind === 'off') {
-      events.push({ t: sec, kind: 'off', midi: e.a, line });
+    } else if (e.kind === 'off' || e.kind === 'tap') {
+      events.push({ t: sec, kind: 'off', midi: e.a, line, ...(e.kind === 'tap' ? { tap: true } : {}) });
       const h = s?.held.get(e.a);
       if (s && h) {
         s.held.set(e.a, h - 1);
         level(s, sec, s.n - 1);
       }
-    } else events.push({ t: sec, kind: 'pedal', cc: e.a as 64 | 66 | 67, value: e.b / 127, line });
+    } else if (e.kind === 'release' && e.a === 123) {
+      // Its note ends are already in the list. Keep the pedals down.
+      continue;
+    } else for (const l of ccLines(r.key, e.kind === 'release')) {
+      // CC121 lifts the pedals. Emit only real releases so a trailing reset
+      // with no pedal down doesn't extend the duration of the music.
+      for (const cc of [64, 66, 67] as const) {
+        const key = `${r.key % 16}:${l}:${cc}`;
+        const lift = e.a === 121 || (e.a === 120 && cc !== 67);
+        if (e.a !== cc && !(lift && downPedals.has(key))) continue;
+        if (e.b) downPedals.add(key);
+        else downPedals.delete(key);
+        events.push({ t: sec, kind: 'pedal', cc, value: e.b / 127, line: l });
+      }
+    }
   }
+  // A channel's program changes can come from several tracks, read in track order.
+  for (const changes of progs) changes.sort((a, b) => a[0] - b[0]);
   const lines: MidiLine[] = keys.map((k, i) => {
     const s = stats[i];
     const tr = Math.floor(k / 16);
     const ch = k % 16;
     const pc = progs[ch];
     let program = -1;
-    for (const [t, v] of pc) if (t <= s.firstTick || program < 0) program = v;
+    for (const [t, at, v] of pc) {
+      if (t > s.firstTick || (t === s.firstTick && at > s.firstOrder)) break;
+      program = v;
+    }
     const sorted = [...s.pitches].sort((a, b) => a - b);
     return {
       track: tr,

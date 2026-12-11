@@ -78,3 +78,14 @@ describe('the flute in tune at 96 and 22.05 kHz', () => {
     expect(Math.max(...a.map(Math.abs))).toBeGreaterThan(1e-3);
   });
 });
+
+it('the 2× filter leaves no float32 subnormals in a stopped flute’s tail', () => {
+  const core = createCore({ sampleRate: 22050, instrument: 'flute' });
+  core.schedule({ type: 'sustain', value: 1 }, 1103);
+  for (const midi of [60, 78, 96]) core.schedule({ type: 'noteOn', midi, velocity: 118 }, 2205);
+  core.schedule({ type: 'allNotesOff' }, 14333);
+  const left = new Float32Array(9 * 22050);
+  const right = new Float32Array(left.length);
+  core.process(left, right, left.length);
+  for (const channel of [left, right]) expect(channel.some(x => x !== 0 && Math.abs(x) < 2 ** -126)).toBe(false);
+});

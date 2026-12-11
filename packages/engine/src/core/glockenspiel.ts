@@ -661,7 +661,10 @@ export class GlockenspielCore implements InstrumentCore {
         for (let i = 0; i < GLOCK_BARS; i++) if (this.live[i]) this.coeffs(i);
         break;
       case 'allNotesOff':
-        this.allSoundOff();
+        // Stop the bars with the hand. Clearing their motion and the room in
+        // one sample clicks when the file player stops between zero crossings.
+        this.releaseAll();
+        for (let i = 0; i < GLOCK_BARS; i++) if (this.live[i]) this.stop(i, 1);
         break;
       default:
         break;
@@ -721,7 +724,18 @@ export class GlockenspielCore implements InstrumentCore {
     return out.map((m, k) => [m, ls[k]] as const).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
   }
 
+  private releaseAll(): void {
+    this.held.fill(0);
+    this.keyBar.fill(-1);
+    this.rollNext.fill(-1);
+    // Cancel strokes already in flight, preserving future key events.
+    let kept = 0;
+    for (const e of this.queue) if (e.ev.type !== 'stroke') this.queue[kept++] = e;
+    this.queue.length = kept;
+  }
+
   allSoundOff(): void {
+    this.releaseAll();
     this.y1.fill(0);
     this.y2.fill(0);
     this.t1.fill(0);
@@ -729,18 +743,11 @@ export class GlockenspielCore implements InstrumentCore {
     this.live.fill(0);
     this.level.fill(0);
     this.peak.fill(0);
-    this.held.fill(0);
     this.stopRate.fill(0);
-    this.keyBar.fill(-1);
     this.struckAt.fill(-1);
-    this.rollNext.fill(-1);
     this.burst.fill(0);
     this.ck.fill(0);
     this.ckLeft = 0;
-    // (strokes on their way are not made)
-    let kept = 0;
-    for (const e of this.queue) if (e.ev.type !== 'stroke') this.queue[kept++] = e;
-    this.queue.length = kept;
     this.k1.fill(0);
     this.k2.fill(0);
     this.room.reset();
