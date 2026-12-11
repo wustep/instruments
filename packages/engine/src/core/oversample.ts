@@ -15,6 +15,7 @@ import type { InstrumentCore } from './instrument.ts';
 const TAPS = 95;
 /** the host frames rendered per pass (larger calls are taken in pieces: nothing allocated in process) */
 const CHUNK = 512;
+const MIN_NORMAL = 2 ** -126; // float32
 
 function halfband(): Float64Array {
   const h = new Float64Array(TAPS);
@@ -64,8 +65,10 @@ export function oversampled<T extends Core>(make: (rate: number) => T, fs: numbe
           l += c * hL[pos + k];
           r += c * hR[pos + k];
         }
-        L[done + j] = l;
-        R[done + j] = r;
+        // The FIR's last taps can turn a normal sample from the limiter
+        // into a subnormal again at the end of a decay.
+        L[done + j] = Math.abs(l) < MIN_NORMAL ? 0 : l;
+        R[done + j] = Math.abs(r) < MIN_NORMAL ? 0 : r;
       }
       done += m;
     }
