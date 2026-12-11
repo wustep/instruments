@@ -12,4 +12,13 @@ Play each pair at the same volume. Both renders use the same MIDI events, player
 | Bassoon · 6.87 s | [Play](bassoon-soft-air-before.mp3) | [Play](bassoon-soft-air-after.mp3) | The quiet D3 and F3 carry more breath. Listen for how the sound fills out toward the stronger A3. | −21.96 → −22.08 |
 | Trumpet · 7.24 s | [Play](trumpet-low-rate-before.mp3) | [Play](trumpet-low-rate-after.mp3) | Compare the low E3 on both sides of the arch. The difference is specific to the 22.05 kHz engine. | −26.31 → −25.81 |
 
+## Toward Morning, whole piece
+
+Fable 5.2's symphonic movement (`/symphony`, 4 min 23 s) through the played path (`scripts/render-orchestra.ts --piece toward-morning --played`), thirteen parts with seats, limiters and the bus, rendered offline at 48 kHz, 192 kb/s, identical settings. Before is `111c43b`; after is this branch. The render is deterministic (the baseline re-rendered byte for byte). The mix went from −27.1 to −27.0 dBFS RMS and −8.1 to −7.5 dBFS peak.
+
+| Render | Before | After |
+|---|---|---|
+| Whole piece · 4:23 | [Play](toward-morning/toward-morning-before.mp3) | [Play](toward-morning/toward-morning-after.mp3) |
+| Excerpt · 1:40 to 2:40 | [Play](toward-morning/toward-morning-before-excerpt.mp3) | [Play](toward-morning/toward-morning-after-excerpt.mp3) |
+
 [Measurements and stacked spectrograms](../../round3/tone-polish/README.md) · [Exact phrases and renderer](../../../scripts/render-tone.ts)
