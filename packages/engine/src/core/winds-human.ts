@@ -244,8 +244,9 @@ export class WindPlayer {
 
   /** The block's control step, `dt` s: the walks, the vibrato, the pitch and the output's gains to reach by
    *  the block's end. `v01` the dynamic (velocity / 127), `vibEnv` the vibrato's entry over the breath (0 … 1),
-   *  `vibScale` the `vibrato` parameter over the instrument's default. */
-  step(dt: number, v01: number, vibEnv: number, vibScale: number): void {
+   *  `vibScale` the `vibrato` parameter over the instrument's default. Optional
+   *  changes of colour in dB ride the same sample ramps as the breath. */
+  step(dt: number, v01: number, vibEnv: number, vibScale: number, fundDb = 0, upperDb = 0): void {
     const H = this.H;
     const s = this.spec;
     const h = this.hum;
@@ -301,8 +302,8 @@ export class WindPlayer {
     this.cents = cents;
     this.gF0 = this.gF;
     this.gU0 = this.gU;
-    this.gF = Math.pow(10, dB / 20);
-    this.gU = Math.pow(10, dBu / 20);
+    this.gF = Math.pow(10, (dB + fundDb) / 20);
+    this.gU = Math.pow(10, (dBu + upperDb) / 20);
   }
 
   /** the tube's length for the pitch now (a factor on a delay: shorter, sharper) */

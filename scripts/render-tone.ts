@@ -1,0 +1,46 @@
+// node --import tsx scripts/render-tone.ts <baseline root> [instrument]
+// git archive origin/main packages/engine package.json | tar -x -C .cache/base
+import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { encodeWav } from '../packages/engine/src/analysis/index.ts';
+import { renderInstrument, type InstrumentId, type TimedEvent } from '../packages/engine/src/core/index.ts';
+import { lufs, peakDb } from './audio-measure.ts';
+import { spectrogramPng, type Mono } from './spectrogram.ts';
+
+const [baseline, only] = process.argv.slice(2);
+const before = (await import(resolve(baseline, 'packages/engine/src/core/index.ts'))) as typeof import('../packages/engine/src/core/index.ts');
+const audio = 'artifacts/audio/tone-polish';
+const figures = 'artifacts/round3/tone-polish';
+for (const path of [audio, figures]) mkdirSync(path, { recursive: true });
+
+async function pair(instrument: InstrumentId, topic: string, notes: number[][], planned = false) {
+  if (only && only !== instrument) return;
+  const name = instrument + '-' + topic;
+  const events: TimedEvent[] = [];
+  let time = 0.08;
+  for (const [midi, velocity, dur, gap] of notes) {
+    if (planned) events.push({ time, event: { type: 'foresee', midi, velocity, dur } });
+    events.push({ time, event: { type: 'noteOn', midi, velocity } }, { time: time + dur, event: { type: 'noteOff', midi } });
+    time += dur + gap;
+  }
+  const duration = time + 0.55;
+  const fs = 48000;
+  const panels: Mono[] = [];
+  for (const [label, render] of [['before', before.renderInstrument], ['after', renderInstrument]] as const) {
+    const { left, right } = render({ instrument, sampleRate: fs, events, duration });
+    const peak = peakDb(left, right);
+    if (!(peak < 0)) throw Error(name + ' clipped');
+    console.log(name, label, duration.toFixed(2), 's', lufs(left, right, fs).toFixed(2), 'LUFS', peak.toFixed(2), 'dBFS');
+    const wav = encodeWav({ sampleRate: fs, channels: [left, right] }, 32);
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', 'pipe:0', '-codec:a', 'libmp3lame', '-b:a', '192k', join(audio, name + '-' + label + '.mp3')], { input: wav });
+    panels.push({ data: left.map((x, i) => (x + right[i]) / 2), fs });
+  }
+  spectrogramPng(join(figures, name + '.png'), panels, { dur: duration, height: 220, hop: 320, win: 2048, fmax: 6000, log: true });
+}
+
+// [sounding MIDI, velocity, seconds held, rest]. Same player, room, limiter and unity gain.
+await pair('flute', 'low-register', [
+  [60, 28, 0.79, 0.2], [62, 38, 0.68, 0.16], [63, 55, 0.68, 0.15],
+  [67, 83, 0.85, 0.16], [65, 92, 0.59, 0.16], [63, 102, 0.59, 0.16], [60, 112, 1.3, 0],
+]);
