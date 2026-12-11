@@ -3,6 +3,16 @@ import { parseMidi } from '../src/midi-file.ts';
 import { smf } from './smf.ts';
 
 describe('MIDI file reader', () => {
+  it('skips the length and payload of SysEx and escape events without changing the next delta', () => {
+    const bytes = smf(480, [[
+      [0, 0xf0, 5, 0x7e, 0x7f, 9, 1, 0xf7],
+      [0, 0x90, 72, 94],
+      [240, 0xf7, 0x81, 0, ...new Array(128).fill(1)],
+      [240, 0x80, 72, 0],
+    ]]);
+    expect(parseMidi(bytes.buffer as ArrayBuffer).events.map(e => [e.kind, e.t])).toEqual([['on', 0], ['off', 0.5]]);
+  });
+
   it('merges tracks, applies the tempo map, pedals, running status; skips drums', () => {
     const bytes = smf(480, [
       // conductor: 120 bpm, then 60 bpm from beat 2

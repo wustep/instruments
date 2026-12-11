@@ -194,7 +194,8 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
         continue;
       }
       if (b === 0xf0 || b === 0xf7) {
-        p += vlq();
+        const length = vlq(); // advances p to the first payload byte
+        p += length;
         continue;
       }
       const type = b & 0xf0;
