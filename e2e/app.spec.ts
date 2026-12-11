@@ -215,6 +215,11 @@ test('Web MIDI: hot-plug, notes, continuous sustain (CC64), sostenuto (CC66) and
   await expect(page.locator('.key[data-midi="60"]')).not.toHaveClass(/down/);
   // strings: pitch bend, mod wheel (bow pressure), aftertouch (vibrato) reach the instrument
   await page.evaluate(async () => {
+    await (window as any).__piano.setInstrument('trumpet');
+    (window as any).__midi.send([0xd0, 90]);
+  });
+  expect(await page.evaluate(() => (window as any).__piano.piano.params.vibrato)).toBeCloseTo(0.01 * 90 / 127, 6);
+  await page.evaluate(async () => {
     await (window as any).__piano.setInstrument('violin');
     const m = (window as any).__midi;
     m.send([0x90, 69, 100]);
@@ -2522,6 +2527,14 @@ test('orchestra by hand: the ensemble toggle, instruments counted in; the keys p
   await page.evaluate(() => (window as any).__midi.send([0x90, 72, 90]));
   expect(await held()).toEqual([[72], [], [], [72]]);
   await expect.poll(async () => (await heard()).map((s: number[]) => s.includes(72)), { timeout: 3000 }).toEqual([true, false, false, true]);
+  // Each instrument under the keys takes aftertouch in its own units.
+  const depths = await page.evaluate(() => {
+    (window as any).__midi.send([0xd0, 127]);
+    return (window as any).__orchestra.ensemble.parts.map((p: any) => p.engine.params.vibrato);
+  });
+  expect(depths[0]).toBe(0.15);
+  expect(depths[3]).toBe(35);
+  expect(depths[1]).not.toBe(35);
   // the pedal (CC64) goes where the keys go, and leaves an instrument with them
   await page.evaluate(() => (window as any).__midi.send([0xb0, 64, 127]));
   const sus = () => page.evaluate(() => (window as any).__orchestra.ensemble.parts.map((p: any) => p.sustain));

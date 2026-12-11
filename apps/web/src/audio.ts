@@ -118,11 +118,23 @@ export interface Route {
   pedal(kind: 'sustain' | 'soft' | 'sostenuto', v: number): void;
   control(cc: number, v: number): void;
   bend(semitones: number): void;
+  aftertouch(value: number): void;
   setParams(p: Record<string, unknown>): void;
   schedule(e: FileEvent, at: number): void;
   /** a file's note to come (it begins at context time `at` and lasts `dur` s), for the bows that will play it */
   foresee(e: FileEvent & { kind: 'on' }, at: number, dur: number, dyn: number): void;
   stopFile(): void;
+}
+
+/** Aftertouch is in cents on a string, a fraction on a wind or brass
+ *  instrument, and controls the roll on struck percussion. */
+export function aftertouch(engine: Piano, value: number): void {
+  const family = INSTRUMENT_INFO[engine.instrument].family;
+  if (family === 'percussion' || family === 'mallet') engine.setParams({ roll: value });
+  else if (family === 'bowed') engine.setParams({ vibrato: 35 * value });
+  else if (family === 'brass') engine.setParams({ vibrato: 0.01 * value });
+  else if (family === 'wind') engine.setParams({ vibrato: 0.15 * value });
+  else if (family === 'reed') engine.setParams({ vibrato: 0.1 * value });
 }
 
 /** A file's dynamics to one engine at context time `at` (expression.ts): the volume and expression on
@@ -747,14 +759,8 @@ class AudioApp {
       // 14-bit pitch bend, centre 8192
       this.bend((((d2 << 7) | d1) - 8192) / 8192 * this.bendRange);
     } else if (st === 0xd0) {
-      // channel aftertouch: vibrato depth (strings: cents, flute: breath modulation)
-      const v = d1 / 127;
-      if (this.instrument === 'flute') this.setParams({ vibrato: 0.15 * v });
-      else if (this.instrument === 'oboe' || this.instrument === 'clarinet' || this.instrument === 'bassoon') this.setParams({ vibrato: 0.1 * v });
-      else if (this.instrument === 'horn' || this.instrument === 'trombone' || this.instrument === 'tuba') this.setParams({ vibrato: 0.01 * v });
-      // (the timpani and the glockenspiel: pressing into the key rolls it)
-      else if (this.instrument === 'timpani' || this.instrument === 'glockenspiel') this.setParams({ roll: v });
-      else if (this.instrument !== 'piano') this.setParams({ vibrato: 35 * v });
+      if (this.route) this.route.aftertouch(d1 / 127);
+      else if (this.piano) aftertouch(this.piano, d1 / 127);
     }
   }
 }

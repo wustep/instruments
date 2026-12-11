@@ -9,7 +9,7 @@
 // much idle as playing) and put back when the ensemble goes.
 
 import { createInstrument, foresees, isBowed, PLAYBACK_DB, pianoKeySummary, processorUrl, type KeySummary, type Piano, type VisualFrame } from '@piano-model/engine';
-import { audio, fetchDesigns, restLevel, sendLevel, type Route } from '../audio.ts';
+import { aftertouch, audio, fetchDesigns, restLevel, sendLevel, type Route } from '../audio.ts';
 import { modLines, PartLevels, volumeRef } from '../expression.ts';
 import type { FileEvent, MidiLine, MidiSong } from '../midi-file.ts';
 import { addPart, autoPlan, deskOf, fitLineup, fitsStage, isKeyboard, lineupOf, lineupPlan, mayBecome, placeNote, planOf, playersOf, playsNote, reassign, removePart, setPartLines, setPartVoice, setRoute, shiftsOf, tromboneSizeOf, voiceFromName, voiceFromProgram, VOICE_INFO, VOICES, type Plan, type TromboneSize, type Voice } from './assign.ts';
@@ -777,6 +777,9 @@ class Ensemble implements Route {
   pedal(kind: 'sustain' | 'soft' | 'sostenuto', v: number): void {
     this.hand[kind] = v;
     for (const p of this.handParts()) this.pedalTo(p, kind, v);
+  }
+  aftertouch(value: number): void {
+    for (const p of this.handParts()) if (p.engine) aftertouch(p.engine, value);
   }
   control(cc: number, v: number): void {
     this.hand.cc.set(cc, v);
