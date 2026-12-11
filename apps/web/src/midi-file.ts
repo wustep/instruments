@@ -316,7 +316,7 @@ export function parseMidi(buf: ArrayBuffer): MidiSong {
         s.held.set(e.a, h - 1);
         level(s, sec, s.n - 1);
       }
-    } else events.push({ t: sec, kind: 'pedal', cc: e.a as 64 | 66 | 67, value: e.b / 127, line });
+    } else for (const l of ccLines(r.key)) events.push({ t: sec, kind: 'pedal', cc: e.a as 64 | 66 | 67, value: e.b / 127, line: l });
   }
   // A channel's program changes can come from several tracks, read in track order.
   for (const changes of progs) changes.sort((a, b) => a[0] - b[0]);

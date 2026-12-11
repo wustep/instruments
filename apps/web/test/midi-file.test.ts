@@ -4,6 +4,16 @@ import { express } from '../src/expression.ts';
 import { smf } from './smf.ts';
 
 describe('MIDI file reader', () => {
+  it('routes pedals from a separate controller track to the lines on that channel', () => {
+    const bytes = smf(480, [
+      [[0, 0xb1, 64, 127], [960, 0xb1, 64, 0]],
+      [[0, 0x90, 48, 80], [480, 0x80, 48, 0]],
+      [[0, 0x91, 72, 80], [480, 0x81, 72, 0]],
+    ]);
+    const pedals = parseMidi(bytes.buffer as ArrayBuffer).events.filter(e => e.kind === 'pedal');
+    expect(pedals.map(e => [e.line, e.value])).toEqual([[1, 1], [1, 0]]);
+  });
+
   it('releases a zero-tick tap after its own attack and an earlier note before its re-strike', () => {
     const bytes = smf(480, [[
       [0, 0x90, 72, 90], [0, 72, 0],
