@@ -771,10 +771,14 @@ export class BassoonCore implements InstrumentCore {
       lowpassInto(this.eq.c, 5 * LP_SECTION, this.lpNow, V.lpQ, fs);
       this.lpSet = this.lpNow;
     }
-    const nzF = V.noiseFloor * P.noise * gamma;
+    // The quiet long tones have too little turbulent flow relative to
+    // the harmonics (Iowa MIS, scripts/judge-tone.ts). The share of
+    // air falls away as the player blows harder, including a crescendo.
+    const noise = P.noise * (1 + H * this.pl.longTone * 0.85 * clamp((70 - v01 * 127) / 40, 0, 1));
+    const nzF = V.noiseFloor * noise * gamma;
     // (Newton's method below needs zeta/2 < 1: the flow's slope never turns the solution back)
     const zh = Math.min(0.95, 0.5 * zeta);
-    const nz = V.noise * P.noise;
+    const nz = V.noise * noise;
     // (the player's pitch: the embouchure, a few cents either way, and the vibrato's)
     const DT = H > 0 ? this.D1target * this.bendFactor * this.pl.delayFactor : this.D1target * this.bendFactor;
     // (a time constant, not a per-block fraction: a slur's glide must not depend on block length)

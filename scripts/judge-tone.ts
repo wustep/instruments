@@ -12,8 +12,9 @@ const before = (await import(baseline)) as typeof import('../packages/engine/src
 const refs = await referenceNotes();
 const fs = 44100;
 
-for (const instrument of ['flute', 'violin'] as const) {
-  const notes = refs.filter(r => r.instrument === instrument && (instrument === 'violin' || r.midi < 72));
+for (const instrument of ['flute', 'violin', 'oboe', 'bassoon'] as const) {
+  if (process.argv[3] && process.argv[3] !== instrument) continue;
+  const notes = refs.filter(r => r.instrument === instrument && (instrument !== 'flute' || r.midi < 72));
   if (!notes.length) throw Error('Missing Iowa recordings for ' + instrument);
   async function compare(old: boolean) {
     await useEngine(old ? baseline : undefined);
@@ -26,7 +27,7 @@ for (const instrument of ['flute', 'violin'] as const) {
       // known interval so even a quiet attack counts from the scheduled onset.
       const velocity = DYN_VEL[dyn];
       const { left, right } = render({
-        instrument, sampleRate: fs, dry: true, duration: 3.4, params: { ...matchedParams(ref), human: 1 },
+        instrument, sampleRate: fs, dry: true, duration: 3.4, params: instrument === 'violin' ? { ...matchedParams(ref), human: 1 } : { human: 1 },
         events: [
           { time: 0.1, event: { type: 'foresee', midi, velocity, dur: 2.6 } },
           { time: 0.1, event: { type: 'noteOn', midi, velocity } },

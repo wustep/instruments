@@ -179,6 +179,8 @@ export class WindPlayer {
   private heldFor = -1;
   /** the note now sounding was told of ahead (a file's), and its release's factor once it is let go */
   private told = false;
+  /** How much of a sustained tone the score allows. The quick attack and a key in the hand keep their own air. */
+  longTone = 0;
   private relF = 1;
   /** the output's two gains (the fundamental's part, the rest), as the last block ended and as this one
    *  ends; the split's filter (a band-pass at the note) and each channel's state */
@@ -211,6 +213,7 @@ export class WindPlayer {
     this.noteAt = frame;
     this.heldFor = -1;
     this.told = len < Infinity;
+    this.longTone = this.told ? 1 - quickness(len) : 0;
     const e = this.spec.vibrato?.entry;
     if (e) {
       const whole = (len - e.len[0]) / (e.len[1] - e.len[0]);
