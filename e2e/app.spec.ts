@@ -213,6 +213,11 @@ test('Web MIDI: hot-plug, notes, continuous sustain (CC64), sostenuto (CC66) and
   await expect(page.locator('.key[data-midi="60"]')).toHaveClass(/down/);
   await page.evaluate(() => (window as any).__midi.send([0x80, 60, 0]));
   await expect(page.locator('.key[data-midi="60"]')).not.toHaveClass(/down/);
+  await page.evaluate(() => (window as any).__midi.send([0xb0, 121, 0]));
+  await expect.poll(() => page.evaluate(() => {
+    const s = (window as any).__piano.lastStats;
+    return [s.sustain, s.middle, s.soft];
+  })).toEqual([0, 0, 0]);
   // strings: pitch bend, mod wheel (bow pressure), aftertouch (vibrato) reach the instrument
   await page.evaluate(async () => {
     await (window as any).__piano.setInstrument('trumpet');
@@ -2506,12 +2511,15 @@ test('orchestra by hand: the ensemble toggle, instruments counted in; the keys p
   });
   const heard = () => page.evaluate(() => (window as any).__heard.map((s: Set<number>) => [...s].sort((a, b) => a - b)));
   const held = () => page.evaluate(() => (window as any).__orchestra.ensemble.parts.map((p: any) => [...p.down].sort((a: number, b: number) => a - b)));
+  // All Notes Off respects sustain. All Sound Off also releases the pedal.
+  await page.evaluate(() => (window as any).__midi.send([0xb0, 64, 127]));
   // The input sends a bulk release instead of individual note-offs.
   for (const cc of [123, 120]) {
     await page.evaluate(() => (window as any).__midi.send([0x90, 43, 90]));
     expect(await held()).toEqual([[67], [], [], []]);
     await page.evaluate(n => (window as any).__midi.send([0xb0, n, 0]), cc);
     expect(await held()).toEqual([[], [], [], []]);
+    expect(await page.evaluate(() => (window as any).__orchestra.ensemble.parts[0].sustain)).toBe(cc === 123 ? 1 : 0);
   }
   // a key: on the flute alone (G2 moved into its range)
   await page.evaluate(() => (window as any).__piano.noteOn(43, 90, 'keys'));

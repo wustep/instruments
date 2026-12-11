@@ -778,10 +778,20 @@ class Ensemble implements Route {
     this.hand[kind] = v;
     for (const p of this.handParts()) this.pedalTo(p, kind, v);
   }
+  silenceKeys(): void {
+    for (const p of this.handParts()) p.engine?.allNotesOff();
+  }
   aftertouch(value: number): void {
     for (const p of this.handParts()) if (p.engine) aftertouch(p.engine, value);
   }
   control(cc: number, v: number): void {
+    // CC1, CC2 and CC11 drive one pressure control. A handover must
+    // restore only the last value, including a controller reset.
+    if (cc === 1 || cc === 2 || cc === 11) {
+      this.hand.cc.delete(1);
+      this.hand.cc.delete(2);
+      this.hand.cc.delete(11);
+    }
     this.hand.cc.set(cc, v);
     for (const p of this.handParts()) if (!isKeyboard(p.voice)) p.engine?.control(cc, v);
   }

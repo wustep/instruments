@@ -119,6 +119,7 @@ export interface Route {
   control(cc: number, v: number): void;
   bend(semitones: number): void;
   aftertouch(value: number): void;
+  silenceKeys(): void;
   setParams(p: Record<string, unknown>): void;
   schedule(e: FileEvent, at: number): void;
   /** a file's note to come (it begins at context time `at` and lasts `dur` s), for the bows that will play it */
@@ -717,11 +718,17 @@ class AudioApp {
     this.midiHeld.delete(id);
     if (!h) return;
     for (const m of h.notes) this.noteOff(m, 'midi');
-    if (h.touched) {
-      this.sustain(0);
-      this.soft(0);
-      this.sostenuto(0);
-      this.bend(0);
+    if (h.touched) this.resetMidiControllers();
+  }
+
+  private resetMidiControllers(): void {
+    this.sustain(0);
+    this.soft(0);
+    this.sostenuto(0);
+    this.bend(0);
+    if (this.handPressure !== null) {
+      this.control(1, CC_REST);
+      this.handPressure = null;
     }
   }
 
@@ -748,12 +755,20 @@ class AudioApp {
       else if (d1 === 67) this.soft(d2 / 127);
       else if (d1 === 66) this.sostenuto(d2 / 127);
       else if (d1 === 1 || d1 === 2 || d1 === 11) this.control(d1, d2 / 127);
+      else if (d1 === 121) this.resetMidiControllers();
       else if (d1 === 123 || d1 === 120) {
         // The solo engine is disconnected in Orchestra. Release this input's
         // keys through their original routes, including octave moves and splits.
         for (const m of held.notes) this.noteOff(m, 'midi');
         held.notes.clear();
-        if (!this.route) this.piano?.allNotesOff();
+        // All Notes Off behaves like lifting the keys. All Sound Off
+        // also damps notes already released under either holding pedal.
+        if (d1 === 120) {
+          this.sustain(0);
+          this.sostenuto(0);
+          if (this.route) this.route.silenceKeys();
+          else this.piano?.allNotesOff();
+        }
       }
     } else if (st === 0xe0) {
       // 14-bit pitch bend, centre 8192
