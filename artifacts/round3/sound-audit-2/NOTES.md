@@ -19,3 +19,13 @@ MIDI 98 and 100 at velocity 118, isolated attacks at 22.05 kHz. The strongest pe
 [Before](cello22050-before.mp3) · [After](cello22050-after.mp3) · [Spectrogram](cello22050.png)
 
 MIDI 81 at velocity 127. Between 310 and 1080 ms the dominant peak moved from 208.2 to 888.2 Hz, matching 44.1 kHz. Energy below 500 Hz fell from −4.84 to −25.88 dB relative to total energy. The original note was present under the low resonance.
+
+## Reed radiation
+
+Velocity 80 at 22.05 kHz, stereo RMS in dBFS from 310 to 1080 ms. Convert the flow difference to the time step of the nearest reference rate. This halves the signal at 22.05 kHz and doubles it at 96 kHz before limiting. The 44.1 and 48 kHz signals are unchanged.
+
+| Instrument | MIDI | Before | After | 44.1 kHz | Spectrogram |
+|---|---:|---:|---:|---:|---|
+| Oboe | 67 | [−13.12](oboe22050-before.mp3) | [−19.14](oboe22050-after.mp3) | −20.51 | [Pair](oboe22050.png) |
+| Clarinet | 72 | [−14.78](clarinet22050-before.mp3) | [−20.81](clarinet22050-after.mp3) | −21.27 | [Pair](clarinet22050.png) |
+| Bassoon | 51 | [−10.34](bassoon22050-before.mp3) | [−16.36](bassoon22050-after.mp3) | −17.25 | [Pair](bassoon22050.png) |
