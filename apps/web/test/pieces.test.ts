@@ -8,7 +8,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseMidi } from '../src/midi-file.ts';
+import { notesAhead, parseMidi } from '../src/midi-file.ts';
+import { tickAt } from '../src/sheet/score.ts';
 import { express } from '../src/expression.ts';
 import { autoPlan, fitLineup, fitsStage, lineupOf, placeNote, voiceFromName, VOICE_INFO } from '../src/orchestra/assign.ts';
 import { DEMOS, demoSong, pieceForLineup, PIECES, piecePlan, pieceSong, type Demo } from '../src/orchestra/pieces.ts';
@@ -253,6 +254,26 @@ describe('orchestra: the pieces', () => {
     expect(song.lines.map((l) => voiceFromName(l.name))).toEqual(seats);
     expect(song.lines.map((l) => l.program)).toEqual([73, 68, 71, 70, 60, 60, 56, 57, 47, 40, 40, 41, 42, 43]);
     const notes = song.events.filter((e) => e.kind === 'on');
+    // The original performance (0975ba4), independent of releases, velocities and CC11.
+    const grid = song.score!;
+    const tempi = grid.tempo.map(({ tick, us }) => [tick, us]);
+    const onsets = notes.map((e) => [e.line, e.midi, Math.round(tickAt(grid, e.t))]);
+    expect(onsets).toHaveLength(4624);
+    expect(tempi).toHaveLength(552);
+    expect(createHash('sha256').update(JSON.stringify([tempi, onsets])).digest('hex')).toBe('84584fbf2c70fc0dbd01b60e8ede9a77c854d5ef9dff43e355f96c64c403cdb0');
+
+    // The moving upper strings used to lift early on 749 changes. Count the
+    // short spaces between strokes, leaving room for a breath at phrase ends.
+    const { len } = notesAhead(song.events);
+    const ends = new Map<number, number>();
+    let lifts = 0;
+    song.events.forEach((e, i) => {
+      if (e.kind !== 'on' || e.line === undefined || e.line < 9 || e.line > 11) return;
+      const gap = e.t - (ends.get(e.line) ?? e.t);
+      if (gap > 0.018 && gap < 0.12) lifts++;
+      ends.set(e.line, e.t + len[i]);
+    });
+    expect(lifts).toBeLessThan(50);
     seats.forEach((voice, i) => {
       expect(plan.lines[i]).toEqual([{ part: i, shift: 0 }]);
       const { lo, hi } = VOICE_INFO[voice];
@@ -273,7 +294,6 @@ describe('orchestra: the pieces', () => {
     expect(song.duration).toBeCloseTo(531, 0);
     expect(song.bars).toHaveLength(276);
     expect(song.score!.meters.map((s) => [s.tick / song.score!.ppq, s.num, s.den])).toEqual([[0, 5, 4], [480, 4, 4], [688, 6, 8]]);
-    expect(song.score!.tempo.length).toBeGreaterThan(500);
     expect(express(song)).toMatchObject({ shaped: false, timed: false, tempo: false });
     // At the head of each movement the same four intervals, stretched out in the cello, then compressed.
     const opening = (i: number, bar: number) => notes.filter((e) => e.line === i && e.t >= song.bars![bar] - 0.2).slice(0, 5);

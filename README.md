@@ -54,6 +54,8 @@ pieces menu loads a piece and seats the orchestra it needs:
 
 *Soundings* lasts 8:51. The horn opens *Cross Sea* in five. At 3:07 the cello stretches the call into
 *Below the Keel*. At 6:23 the first violins turn it into the dance that leads *Landfall*.
+The moving strings share a bow across groups of notes. The file sets the attack and release of
+each note and carries the swells from one note to the next with MIDI expression (CC11).
 
 When nothing is loaded, the play button plays the instrument's own short piece:
 
