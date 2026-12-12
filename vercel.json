@@ -6,6 +6,14 @@
   "outputDirectory": "apps/web/dist",
   "rewrites": [
     {
+      "source": "/(hottype|espalier|stair)",
+      "destination": "/symphonies.html"
+    },
+    {
+      "source": "/(hottype|espalier|stair)/(.*)",
+      "destination": "/symphonies.html"
+    },
+    {
       "source": "/(piano|violin|viola|cello|bass|harp|flute|oboe|clarinet|bassoon|horn|french-horn|trumpet|trombone|tuba|timpani|kettledrums|glockenspiel|glock|double-bass|contrabass|grand|upright|orchestra|ensemble|symphony|everything|passiton|tango|seeds|soundings|measurements|notes)",
       "destination": "/index.html"
     },

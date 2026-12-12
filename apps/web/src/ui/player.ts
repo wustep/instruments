@@ -587,8 +587,8 @@ export class MidiPlayer {
   /** a built-in piece (orchestra/pieces.ts), fetched and played; `play` false: fetched and left
    *  loaded, ready to play (its own address opened: no gesture yet, so no sound is asked for).
    *  `still`: asked once its file has come; false (the stage has moved on meanwhile), it is dropped */
-  async loadPiece(i: number, onStage = false, play = true, still?: () => boolean, seed?: string): Promise<void> {
-    const piece = PIECES[i];
+  async loadPiece(selection: number | Piece, onStage = false, play = true, still?: () => boolean, seed?: string): Promise<void> {
+    const piece = typeof selection === 'number' ? PIECES[selection] : selection;
     if (!piece) return;
     // start the sound inside the gesture that asked for it (the fetch would lose it)
     if (play) void audio.start().catch(() => undefined);
