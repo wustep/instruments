@@ -65,6 +65,7 @@ describe('the symphonies as played', () => {
       expect(row.parts.map(({ voice, lines, trimDb }) => ({ voice, lines, gain: trimDb }))).toEqual(p.parts);
       expect(Math.abs(row.lufs - middle), p.id).toBeLessThanOrEqual(1.5);
       expect(row.prePeakDb, p.id).toBeLessThan(-2);
+      expect(row.peakDb, p.id).toBeLessThan(0);
       expect(row.busLimDb, p.id).toBe(0);
     }
   });
@@ -103,11 +104,15 @@ function opening(song: MidiSong, movement: number, line: number, n: number) {
 }
 const meters = (s: MidiSong) => s.score!.meters.map((m) => `${m.num}/${m.den}`);
 
-it('Hot Type turns the third of its opening figure from minor to major', () => {
+it('Hot Type turns the opening third from minor to major and lets the piano put the G♯ back', () => {
   const song = read(PREVIEWS[0]);
   expect(meters(song)).toEqual(['5/8', '5/16', '3/2', '11/8']);
   expect(opening(song, 0, 2, 4)).toEqual([71, 74, 73, 66]);
   expect(opening(song, 3, 2, 4)).toEqual([71, 75, 73, 66]);
+  const last = song.events.filter((e) => e.kind === 'on' || e.kind === 'off').slice(-3);
+  expect(last[0].kind).toBe('off');
+  expect(last[1].t - last[0].t).toBeGreaterThan(0.5);
+  expect(last[1]).toMatchObject({ kind: 'on', line: 13, midi: 80 });
 });
 
 it('Espalier inverts the clarinet’s sixth in the first viola and leaves the second cello alone', () => {
@@ -116,6 +121,7 @@ it('Espalier inverts the clarinet’s sixth in the first viola and leaves the se
   expect(opening(song, 0, 3, 5)).toEqual([61, 70, 68, 67, 68]);
   expect(opening(song, 1, 7, 5)).toEqual([70, 61, 63, 64, 63]);
   expect(new Set(song.events.filter((e) => e.kind === 'on' && e.t > song.duration - 11).map((e) => e.line))).toEqual(new Set([10]));
+  expect(song.events.filter((e) => e.kind === 'off').at(-1)).toMatchObject({ line: 10, midi: 49 });
 });
 
 it('The Thirteenth Stair completes the twelve-note climb in the glockenspiel, then in the violin', () => {
@@ -125,4 +131,7 @@ it('The Thirteenth Stair completes the twelve-note climb in the glockenspiel, th
   expect(stairs).toEqual([65, 66, 69, 65, 68, 72, 70, 73, 72, 70, 73, 76]);
   expect(opening(song, 2, 9, 13)).toEqual([...stairs, 77].map((p) => p + 20));
   expect(opening(song, 4, 10, 13)).toEqual([...stairs, 77]);
+  const [strings, bell] = song.events.filter((e) => e.kind === 'off').slice(-2);
+  expect(bell).toMatchObject({ line: 9, midi: 89 });
+  expect(bell.t - strings.t).toBeGreaterThan(0.5);
 });

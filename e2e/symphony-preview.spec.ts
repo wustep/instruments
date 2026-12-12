@@ -4,7 +4,8 @@ import { expect, test } from '@playwright/test';
 import { PREVIEWS } from '../apps/web/preview/pieces.ts';
 
 const reviewing = process.env.SYMPHONY_PREVIEW === '1';
-const tutti: Record<string, number> = { hottype: 489.5, espalier: 186.6, stair: 615.5 };
+// Seek just before Edition of the Morning, The Full Span and The Extra Step.
+const tutti: Record<string, number> = { hottype: 484.6, espalier: 186.6, stair: 611.2 };
 
 for (const piece of PREVIEWS) {
   const path = `/${piece.path}`;
