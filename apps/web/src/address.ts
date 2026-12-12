@@ -125,8 +125,13 @@ export const INSTRUMENT_PATHS: Record<string, [InstrumentId, ('grand' | 'upright
 };
 for (const id of INSTRUMENT_IDS) INSTRUMENT_PATHS[id] ??= [id];
 
-/** the pieces with a path of their own, by that path (/symphony, /everything, /passiton, /tango, /seeds; vercel.json rewrites each to the page) */
-export const PIECE_PATHS: Record<string, Piece> = Object.fromEntries(PIECES.filter((p) => p.path).map((p) => [p.path!, p]));
+// A review deployment can add direct links without entering the menu or the
+// default lineup matcher. Vite only supplies these scores for that build.
+declare const __SYMPHONY_PREVIEW__: Piece[];
+const addressed = PIECES.filter((p) => p.path);
+if (typeof __SYMPHONY_PREVIEW__ !== 'undefined') addressed.push(...__SYMPHONY_PREVIEW__);
+export const PIECE_PATHS: Record<string, Piece> = Object.fromEntries(addressed.map((p) => [p.path!, p]));
+export const addressedPiece = (id: string | null): Piece | undefined => addressed.find((p) => p.id === id);
 /** a piece's own orchestra: its instruments, one to a seat, in its order */
 const pieceSeats = (p: Piece): Voice[] => p.parts.map((q) => q.voice);
 /** Is a setup a piece's own, as the piece comes: its seats, and its lines each on the seats the piece
@@ -196,7 +201,7 @@ export function parseAddress(path: string, search: string, hash = ''): Address {
   const get = (k: string) => q.find((x) => x[0] === k)?.[1];
   const mine = new Set(['v', 'seats', 'lines', 'keys', 'view', 'style', 'expr', 'ui']);
   // (a piece grown from a seed: the word, as an address may carry it)
-  if (a.piece && PIECES.find((p) => p.id === a.piece)?.generate) {
+  if (a.piece && addressedPiece(a.piece)?.generate) {
     mine.add('seed');
     mine.add('at');
     a.seed = cleanSeed(dec(get('seed') ?? '')) || null;
@@ -254,9 +259,9 @@ export function formatAddress(a: Address): string {
   else if (a.orchestra) {
     path = '/orchestra';
     const s = a.orchestra;
-    const own = PIECES.find((p) => p.path && p.id === a.piece && ownSetup(s, p));
+    const own = addressedPiece(a.piece);
     // (a piece on its own orchestra as it came: its short address stands for the seats and the lines)
-    if (own) {
+    if (own && ownSetup(s, own)) {
       path = `/${own.path}`;
       if (own.generate && a.seed) q.push(`seed=${encodeURIComponent(a.seed)}`);
       if (own.generate && a.seed && a.at) q.push(`at=${Math.floor(a.at)}`);

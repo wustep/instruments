@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { defineConfig, type Plugin } from 'vite';
 import { computeDesigns } from '../../packages/engine/src/core/precompute.ts';
+import { symphonyPreview } from './preview/plugin.ts';
 import { themeBoot, themeScope } from './theme-plugins.ts';
 
 // The piano's string filter designs (dispersion all-pass chains for 88 keys × 2
@@ -79,7 +80,7 @@ function preloadPages(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [pianoDesigns(), preloadPages(), themeBoot()],
+  plugins: [pianoDesigns(), preloadPages(), themeBoot(), symphonyPreview()],
   css: { postcss: { plugins: [themeScope()] } },
   // Safari 14.1 is the first WebKit with AudioWorklet; the worklet bundle is lowered to what it
   // parses, and `pnpm build` checks that (scripts/check-worklet-syntax.mjs)

@@ -30,6 +30,7 @@ import { express, modLines, modValue, PartLevels, volumeRef } from '../apps/web/
 import { CC_DYNAMICS, CC_REST, foresees, PLAYBACK_DB, type InstrumentId } from '../packages/engine/src/core/instrument.ts';
 import { deskOf, placeNote, playersOf, playsNote, VOICE_INFO, type Plan } from '../apps/web/src/orchestra/assign.ts';
 import * as P from '../apps/web/src/orchestra/pieces.ts';
+import { PREVIEWS } from '../apps/web/preview/pieces.ts';
 import { busGain } from '../apps/web/src/orchestra/mix.ts';
 import { soundSeats } from '../apps/web/src/orchestra/seats.ts';
 import { kWeight } from './audio-measure.ts';
@@ -56,8 +57,8 @@ type DemoX = P.Demo & { gain?: number };
 const PIECES = P.PIECES as PieceX[];
 const DEMOS = P.DEMOS as Record<InstrumentId, DemoX>;
 
-const load = (f: string): MidiSong => {
-  const b = readFileSync(join('apps/web/public/pieces', f));
+const load = (f: string, dir = 'apps/web/public/pieces'): MidiSong => {
+  const b = readFileSync(join(dir, f));
   return parseMidi(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);
 };
 
@@ -88,10 +89,13 @@ function jobOf(id: string): Job {
     const plan: Plan = { parts: [{ voice: inst === 'piano' ? 'grand' : (inst as never), lines: song.lines.map((_, i) => i) }], lines: song.lines.map(() => [{ part: 0, shift: 0 }]) };
     return { id, kind: 'demo', song, plan, bus: 1, pieceGain: dbl(d.gain), trims: [1], instruments: [inst], presets: [inst === 'piano' ? 'grand' : undefined], players: [0], seats: null, maxVoices: [undefined] };
   }
-  const p = PIECES.find((q) => q.id === id);
+  // Previews are opt-in by id, never included in the bundled levels table.
+  const preview = PREVIEWS.find((q) => q.id === id);
+  const p = preview ?? PIECES.find((q) => q.id === id);
   if (!p) throw new Error(`no piece ${id}`);
+  const dir = preview ? 'apps/web/preview' : undefined;
   // (a piece with no file, Seeds: the stretch of it that is measured)
-  const song = (P as { fileless?: (p: P.Piece) => MidiSong | null }).fileless?.(p) ?? P.pieceSong(load(p.file), p);
+  const song = (P as { fileless?: (p: P.Piece) => MidiSong | null }).fileless?.(p) ?? P.pieceSong(load(p.file, dir), p);
   // (seated whole, as the stage seats a piece of more than six: ensemble.ts)
   const plan = P.piecePlan(p, song.lines, Math.max(6, p.parts.length));
   const sounding = plan.parts.filter((q) => q.lines.length);

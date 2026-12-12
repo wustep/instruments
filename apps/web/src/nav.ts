@@ -6,10 +6,10 @@
 // brings its tab and its Orchestra back, leaving the look and the expression as they are.
 
 import { audio } from './audio.ts';
-import { formatAddress, ownSetup, parseAddress, setupKey, tabOf, type Address, type Page } from './address.ts';
+import { addressedPiece, formatAddress, ownSetup, parseAddress, setupKey, tabOf, type Address, type Page } from './address.ts';
 import { look } from './look.ts';
 import { ensemble } from './orchestra/ensemble.ts';
-import { PIECES } from './orchestra/pieces.ts';
+import type { Piece } from './orchestra/pieces.ts';
 import type { Setup } from './orchestra/rules.ts';
 import { enterOrchestra, leaveOrchestra } from './orchestra/setup.ts';
 import type { MidiPlayer } from './ui/player.ts';
@@ -61,19 +61,18 @@ export function startNav(player: MidiPlayer, render: (page: Page) => void): Nav 
    *  to play (not played: nothing has been pressed, and sound starts with a gesture), and the keys the
    *  address chose are chosen again (a piece coming on resets them). Already there as it came, it is
    *  left alone. */
-  const cue = (id: string, keys: Setup['keys'], seed: string | null, at: number | null) => {
-    const i = PIECES.findIndex((p) => p.id === id);
-    if (i < 0) return;
-    if (ensemble.piece?.id === id && player.loaded === ensemble.song && ownSetup(ensemble.setup(), PIECES[i])) {
+  const cue = (piece: Piece, keys: Setup['keys'], seed: string | null, at: number | null) => {
+    const id = piece.id;
+    if (ensemble.piece?.id === id && player.loaded === ensemble.song && ownSetup(ensemble.setup(), piece)) {
       // (already there as it came; a piece grown from a seed, walked to under another: grown from that one)
-      if (seed && PIECES[i].generate) player.reseed(seed);
+      if (seed && piece.generate) player.reseed(seed);
       return;
     }
     cueing = id;
     // (its file may be a moment coming: if the stage has left its orchestra by then, another instrument
     // chosen or a seat changed, the piece is not brought on after all)
     void player
-      .loadPiece(i, false, false, () => cueing === id && ensemble.active && ownSetup(ensemble.setup(), PIECES[i]), seed ?? undefined)
+      .loadPiece(piece, false, false, () => cueing === id && ensemble.active && ownSetup(ensemble.setup(), piece), seed ?? undefined)
       .catch((e) => console.warn('piece:', e))
       .finally(() => {
         if (cueing !== id) return;
@@ -141,10 +140,10 @@ export function startNav(player: MidiPlayer, render: (page: Page) => void): Nav 
     }
     if (a.page === 'stage') {
       if (a.orchestra) {
-        const own = PIECES.find((p) => p.id === a.piece);
+        const own = addressedPiece(a.piece);
         // (a piece's address: its orchestra as it came is left as it is)
         if (!ensemble.active || (a.orchestra.seats.length && !(own && ownSetup(ensemble.setup(), own)) && setupKey(a.orchestra) !== setupKey(ensemble.setup()))) enterOrchestra(player, a.orchestra);
-        if (own) cue(own.id, a.orchestra.keys, a.seed, a.at);
+        if (own) cue(own, a.orchestra.keys, a.seed, a.at);
       } else {
         if (ensemble.active) leaveOrchestra(player);
         if (a.instrument && a.instrument !== audio.instrument) void audio.setInstrument(a.instrument);
