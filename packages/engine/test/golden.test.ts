@@ -2,7 +2,7 @@
 // envelope and ⅓-octave spectrum), compared with the blessed one. A refactor or speed-up that
 // changes the sound fails here; a deliberate change is blessed with
 //   UPDATE_GOLDEN=1 npx vitest run packages/engine/test/golden.test.ts
-// (and its before/after goes in the commit). The bowed strings, the reeds and the trumpet are chaotic
+// (and its before/after goes in the commit). The bowed strings, the reeds, the trumpet and the volute's strings are chaotic
 // self-oscillators: any change of timing alters their waveform, so their tolerance is wider.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,8 +12,8 @@ import { fft } from '../src/analysis/index.ts';
 
 const FS = 48000;
 const DIR = join(import.meta.dirname, 'golden');
-const PASSAGE: Record<string, number[]> = { piano: [48, 60, 64, 67], violin: [67, 71, 74], cello: [43, 50, 55], bass: [28, 33, 40], flute: [72, 76, 79], oboe: [69, 74, 77], clarinet: [55, 67, 74], bassoon: [41, 50, 55], horn: [41, 53, 65], trumpet: [60, 64, 67], trombone: [46, 53, 58], tuba: [29, 36, 48], harp: [36, 60, 84], glockenspiel: [84, 91, 103], timpani: [43, 48, 52] };
-const TOL: Record<string, number> = { piano: 0.3, flute: 0.6, violin: 1.5, cello: 1.5, bass: 1.5, oboe: 1.5, clarinet: 1.5, bassoon: 1.5, horn: 1.5, trumpet: 1.5, trombone: 1.5, tuba: 1.5, harp: 0.3, glockenspiel: 0.3, timpani: 0.3 };
+const PASSAGE: Record<string, number[]> = { piano: [48, 60, 64, 67], violin: [67, 71, 74], cello: [43, 50, 55], bass: [28, 33, 40], flute: [72, 76, 79], oboe: [69, 74, 77], clarinet: [55, 67, 74], bassoon: [41, 50, 55], horn: [41, 53, 65], trumpet: [60, 64, 67], trombone: [46, 53, 58], tuba: [29, 36, 48], harp: [36, 60, 84], glockenspiel: [84, 91, 103], timpani: [43, 48, 52], volute: [48, 60, 67, 72] };
+const TOL: Record<string, number> = { piano: 0.3, flute: 0.6, violin: 1.5, cello: 1.5, bass: 1.5, oboe: 1.5, clarinet: 1.5, bassoon: 1.5, horn: 1.5, trumpet: 1.5, trombone: 1.5, tuba: 1.5, harp: 0.3, glockenspiel: 0.3, timpani: 0.3, volute: 1.5 };
 
 function fingerprint(inst: InstrumentId) {
   const notes = PASSAGE[inst];

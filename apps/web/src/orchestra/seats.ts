@@ -14,13 +14,14 @@
 // trombones at the right), the timpani at the back's left end; the rows behind the strings each a riser
 // higher (the stage's own steps, about 18 cm each). A section's desks sit together, two abreast, the
 // next pair behind, rather than one long row. A keyboard stands at the back on the left, where an
-// orchestra's piano, celesta and harps go.
+// orchestra's piano, celesta and harps go. The volute (an instrument that does not exist) stands behind a few
+// players as a piano does, and in an orchestra where a harp would.
 
-export type Inst = 'violin' | 'viola' | 'cello' | 'bass' | 'harp' | 'flute' | 'oboe' | 'clarinet' | 'bassoon' | 'horn' | 'trumpet' | 'trombone' | 'tuba' | 'timpani' | 'glockenspiel' | 'grand' | 'upright';
+export type Inst = 'violin' | 'viola' | 'cello' | 'bass' | 'harp' | 'flute' | 'oboe' | 'clarinet' | 'bassoon' | 'horn' | 'trumpet' | 'trombone' | 'tuba' | 'timpani' | 'glockenspiel' | 'volute' | 'grand' | 'upright';
 
 /** what decides a seat */
 export interface SeatKind {
-  family: 'piano' | 'bowed' | 'plucked' | 'wind' | 'reed' | 'brass' | 'percussion' | 'mallet';
+  family: 'piano' | 'bowed' | 'plucked' | 'wind' | 'reed' | 'brass' | 'percussion' | 'mallet' | 'consort';
   kind: 'grand' | 'upright';
   cello: boolean;
   /** a double bass: it stands, bigger than a cello, so it takes more room beside its neighbours and
@@ -52,6 +53,8 @@ export function instOf(p: SeatKind): Inst {
       return 'harp';
     case 'mallet':
       return 'glockenspiel';
+    case 'consort':
+      return 'volute';
     case 'wind':
       return 'flute';
     case 'reed':
@@ -94,7 +97,7 @@ export function seatRisers(parts: SeatKind[], aspect = 2): Riser[] {
 // ---------------------------------------------------------------- an orchestra
 /** the arc a seat takes along its row (m): a player's chair and stand, a bass's room to stand and bow, the
  *  four drums of a timpani set (2.6 m across) and the player behind them, a grand side-on */
-export const SEAT_W: Record<Inst, number> = { violin: 0.8, viola: 0.82, cello: 0.92, bass: 1.1, harp: 1.3, flute: 0.82, oboe: 0.72, clarinet: 0.74, bassoon: 0.8, horn: 0.88, trumpet: 0.8, trombone: 0.98, tuba: 1.0, glockenspiel: 1.0, timpani: 2.8, grand: 2.9, upright: 1.7 };
+export const SEAT_W: Record<Inst, number> = { violin: 0.8, viola: 0.82, cello: 0.92, bass: 1.1, harp: 1.3, flute: 0.82, oboe: 0.72, clarinet: 0.74, bassoon: 0.8, horn: 0.88, trumpet: 0.8, trombone: 0.98, tuba: 1.0, glockenspiel: 1.0, volute: 2.7, timpani: 2.8, grand: 2.9, upright: 1.7 };
 /** a row's longest arc (m): a computer's stage, and a phone's held upright */
 const ROW_MAX = { wide: 9.6, tall: 4.3 };
 /** each riser's step (m) */
@@ -166,7 +169,7 @@ export function orchestraPlan(parts: SeatKind[], tall = false): OrchestraPlan {
   const drums = of('timpani', 'glockenspiel');
   const brass = wrap([of('horn'), of('trumpet'), of('trombone'), of('tuba')]);
   const drumsBehind = brass.length > 0 && drums.length > 0 && (brass.length > 1 || len([...drums, ...brass[0]]) > max);
-  return { strings, basses, winds, brass, drums, drumsBehind, harps: of('harp'), keys: of('grand', 'upright') };
+  return { strings, basses, winds, brass, drums, drumsBehind, harps: of('harp', 'volute'), keys: of('grand', 'upright') };
 }
 /** the rows behind the strings, front to back (the timpani at the brass row's left end, or a row behind) */
 export function rowsOf(plan: OrchestraPlan): number[][] {
@@ -286,14 +289,16 @@ function orchestraLayout(parts: SeatKind[], tall: boolean): { places: Place[]; r
  *  as a quartet sits: first violin, second, viola, cello); the pianos behind. A tall, narrow stage (a
  *  phone held upright) seats them in two rows. */
 function chamberPlaces(parts: SeatKind[], aspect = 2): Place[] {
-  const mel = parts.map((p, i) => (p.family === 'piano' || p.family === 'percussion' ? -1 : i)).filter((i) => i >= 0);
-  const kb = parts.map((p, i) => (p.family === 'piano' ? i : -1)).filter((i) => i >= 0);
+  // (the volute stands behind the players as a piano does: it is 2.7 m across)
+  const behind = (p: SeatKind) => p.family === 'piano' || p.family === 'consort';
+  const mel = parts.map((p, i) => (behind(p) || p.family === 'percussion' ? -1 : i)).filter((i) => i >= 0);
+  const kb = parts.map((p, i) => (behind(p) ? i : -1)).filter((i) => i >= 0);
   const drums = parts.map((p, i) => (p.family === 'percussion' ? i : -1)).filter((i) => i >= 0);
   const out: Place[] = new Array(parts.length);
   // one or two players with a piano stand beside it (a soloist at the piano's curve), more sit in front;
   // two pianos stand side by side, 2.5 m apart, and the players beside the one on the right
   const beside = kb.length > 0 && mel.length <= 2;
-  const kbOff = (k: number) => (k - (kb.length - 1) / 2) * (kb.length > 1 ? 2.5 : 2.3);
+  const kbOff = (k: number) => (k - (kb.length - 1) / 2) * (kb.length > 1 ? (kb.some((i) => parts[i].family === 'consort') ? 3.1 : 2.5) : 2.3);
   const right = kb.length ? kbOff(kb.length - 1) : 0;
   const rows = aspect < TALL && mel.length > 3 ? 2 : 1;
   const perRow = Math.ceil(mel.length / rows);
@@ -329,8 +334,9 @@ function chamberPlaces(parts: SeatKind[], aspect = 2): Place[] {
     out[i] = { x, z, face: phi * 0.5, y: 0 };
   });
   kb.forEach((i, k) => {
-    // a grand side-on, its open lid towards the audience; an upright faces them
-    out[i] = { x: kbOff(k), z: mel.length > 2 ? 1.55 : 1.1, face: 0, y: 0 };
+    // a grand side-on, its open lid towards the audience; an upright faces them; the volute a little further
+    // back, its bass turn and tallest pipes behind
+    out[i] = { x: kbOff(k), z: (mel.length > 2 ? 1.55 : 1.1) + (parts[i].family === 'consort' ? 0.45 : 0), face: 0, y: 0 };
   });
   // the timpani at the back, behind the players (and the pianos), their player facing the audience: a set
   // of four drums is about 2.6 m across, two sets 3.2 m apart; alone, a set stands where a player would
@@ -341,7 +347,7 @@ function chamberPlaces(parts: SeatKind[], aspect = 2): Place[] {
   return out;
 }
 
-const FAMILY = { piano: 'piano', violin: 'bowed', viola: 'bowed', cello: 'bowed', bass: 'bowed', harp: 'plucked', flute: 'wind', oboe: 'reed', clarinet: 'reed', bassoon: 'reed', horn: 'brass', trumpet: 'brass', trombone: 'brass', tuba: 'brass', timpani: 'percussion', glockenspiel: 'mallet' } as const;
+const FAMILY = { piano: 'piano', violin: 'bowed', viola: 'bowed', cello: 'bowed', bass: 'bowed', harp: 'plucked', flute: 'wind', oboe: 'reed', clarinet: 'reed', bassoon: 'reed', horn: 'brass', trumpet: 'brass', trombone: 'brass', tuba: 'brass', timpani: 'percussion', glockenspiel: 'mallet', volute: 'consort' } as const;
 
 /** a lineup's instruments as the seating takes them */
 export function seatKinds(lineup: { instrument: keyof typeof FAMILY; preset?: string }[]): SeatKind[] {

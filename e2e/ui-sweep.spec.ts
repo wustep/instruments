@@ -245,12 +245,19 @@ test('the timpani in 3D are first seen as the 2D stage draws them: from behind t
 test('the page’s own words count and name the instruments there are: its description, and the Notes page’s first line', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/piano');
-  // the instruments, as the picker has them
+  // the instruments, as the picker has them: the acoustic ones are counted, the one that does not exist
+  // (the volute, a family of its own) is named after them
   const labels = await page.evaluate(() => [...document.querySelectorAll('.fam .pick')].map((b) => b.getAttribute('aria-label')!.toLowerCase()));
-  const word = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'][labels.length];
-  expect(word, `${labels.length} instruments`).toBeTruthy();
+  const invented = await page.evaluate(() => [...document.querySelectorAll(".fam[data-fam='invented'] .pick")].map((b) => b.getAttribute('aria-label')!.toLowerCase()));
+  expect(invented).toEqual(['volute']);
+  const n = labels.length - invented.length;
+  const word = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'][n];
+  expect(word, `${n} instruments`).toBeTruthy();
   const said = await page.evaluate(() => ['meta[name="description"]', 'meta[property="og:description"]', 'meta[name="twitter:description"]'].map((q) => document.querySelector(q)!.getAttribute('content')!));
-  for (const s of said) expect(s.startsWith(`${word} `), s).toBe(true);
+  for (const s of said) {
+    expect(s.startsWith(`${word} `), s).toBe(true);
+    for (const l of invented) expect(s, l).toContain(l);
+  }
   await page.goto('/notes');
   const first = (await page.locator('.note-body p').first().textContent())!;
   expect(first.startsWith(`${word} acoustic instruments`), first.slice(0, 60)).toBe(true);

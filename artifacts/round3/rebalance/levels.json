@@ -1960,5 +1960,32 @@
     "peakDb": -1.84
    }
   ]
+ },
+ {
+  "id": "demo:volute",
+  "gainDb": -3,
+  "seconds": 100,
+  "lufs": -20.4,
+  "lra": 3.6,
+  "peakDb": -7.58,
+  "prePeakDb": -7.58,
+  "busLimDb": 0,
+  "busLimOver1": 0,
+  "parts": [
+   {
+    "voice": "volute",
+    "lines": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "trimDb": 0,
+    "lufs": -20.4,
+    "inMixDb": 0,
+    "loudDb": 0,
+    "peakDb": -7.58
+   }
+  ]
  }
 ]

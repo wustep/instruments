@@ -9,6 +9,7 @@ import type { PianoState } from '../piano-draw.ts';
 import { chain, rotY, rotZ, translate, type Batch, type Mat4, type Mesh, type Vec3 } from './gl3d.ts';
 import { buildGrandModel, buildUprightModel, newPianoPose, pianoPickSegments, pianoStrings, posePiano, type PianoModel, type PianoPose } from './piano3d.ts';
 import { buildBowedModel, poseBowed, type BowedModel } from './strings3d.ts';
+import { buildVoluteModel, newVolutePose, poseVolute, type VoluteModel, type VolutePose } from './volute3d.ts';
 import { buildFluteModel, buildTrumpetModel, newWindPose, poseFlute, poseTrumpet, type FluteModel, type TrumpetModel, type WindPose } from './winds3d.ts';
 import { buildOboeModel, poseOboe, type OboeModel } from './oboe3d.ts';
 import { buildClarinetModel, poseClarinet, type ClarinetModel } from './clarinet3d.ts';
@@ -30,7 +31,7 @@ export interface SceneIn {
   now: number;
   /** seconds since the last frame */
   dt: number;
-  family: 'piano' | 'bowed' | 'plucked' | 'wind' | 'reed' | 'brass' | 'percussion' | 'mallet';
+  family: 'piano' | 'bowed' | 'plucked' | 'wind' | 'reed' | 'brass' | 'percussion' | 'mallet' | 'consort';
   /** the reed family's instrument (default the oboe) */
   reed?: 'oboe' | 'clarinet' | 'bassoon';
   /** the brass family's (default the trumpet) */
@@ -64,7 +65,7 @@ export interface SceneIn {
 
 /** one instrument of an ensemble on the 3D stage */
 export interface EnsPartIn {
-  family: 'piano' | 'bowed' | 'plucked' | 'wind' | 'reed' | 'brass' | 'percussion' | 'mallet';
+  family: 'piano' | 'bowed' | 'plucked' | 'wind' | 'reed' | 'brass' | 'percussion' | 'mallet' | 'consort';
   /** the reed family's instrument (default the oboe) */
   reed?: 'oboe' | 'clarinet' | 'bassoon';
   /** the brass family's (default the trumpet) */
@@ -114,6 +115,8 @@ export interface Scene3State {
   timpani: TimpaniModel | null;
   /** the single stage's timpani (their heads move: each set its own) */
   timpPose: TimpaniPose;
+  volute: VoluteModel | null;
+  volutePose: VolutePose;
   floors: Map<string, Mesh>;
   pianoPose: PianoPose;
   windPose: WindPose;
@@ -138,6 +141,7 @@ interface EnsSeat {
   pianoPose: PianoPose;
   windPose: WindPose;
   timpPose: TimpaniPose | null;
+  volutePose: VolutePose;
   str: AutoScale;
 }
 export const newScene3State = (): Scene3State => ({
@@ -158,6 +162,8 @@ export const newScene3State = (): Scene3State => ({
   trombones: new Map(),
   timpani: null,
   timpPose: newTimpaniPose(),
+  volute: null,
+  volutePose: newVolutePose(),
   floors: new Map(),
   pianoPose: newPianoPose(),
   windPose: newWindPose(),
@@ -310,6 +316,13 @@ export function buildScene(b: Batch, si: SceneIn, st: Scene3State): void {
     floor(b, st, 'trombone', tm.bounds.c, tm.bounds.r, si);
     return;
   }
+  if (si.family === 'consort') {
+    if (!st.volute) st.volute = timed(st, () => buildVoluteModel());
+    poseVolute(b, st.volute, si.fr, st.volutePose);
+    b.bounds = st.volute.bounds;
+    floor(b, st, 'volute', st.volute.centre, st.volute.half * 1.3, si);
+    return;
+  }
   if (si.family === 'brass') {
     if (!st.trumpet) st.trumpet = timed(st, () => buildTrumpetModel());
     poseTrumpet(b, st.trumpet, si.fr, st.windPose, si.dt, si.now, si.rms);
@@ -417,6 +430,8 @@ export function viewFor(si: SceneIn, st: Scene3State): View3 {
     // bell's mouth, where its reach runs down the picture rather than across it: TROMBONE_VIEW.swing)
     return { target: [c[0], c[1], c[2]], dist: 1.6, yaw: TROMBONE_VIEW.yaw, pitch: TROMBONE_VIEW.pitch, swing: TROMBONE_VIEW.swing, whole: true };
   }
+  // the volute: from above its bass turn, high enough that the spiral reads and the pipes stand against the dark
+  if (si.family === 'consort') return { target: [0.05, 1.12, 0.05], dist: 4.3, yaw: 3.75, pitch: 0.44 };
   if (si.family === 'brass') return { target: [0.0, 0.2, 0.0], dist: 0.6, yaw: 0.4, pitch: 0.28 };
   // the timpani: from behind the player and above, as the 2D stage draws them (the big drum at the left, the
   // pedals and gauges towards us, the heads as ellipses), whole on every stage (timpani3d.ts)
@@ -469,7 +484,7 @@ type SeatIn = Pick<EnsPartIn, 'family' | 'kind' | 'bowed'> & { reed?: EnsPartIn[
 /** a part as the seating takes it */
 const seatKind = (p: SeatIn): SeatKind => {
   const id = p.bowed?.id;
-  const inst: Inst = p.family === 'piano' ? p.kind : p.family === 'bowed' ? (id === 'viola' || id === 'cello' || id === 'bass' ? id : 'violin') : p.family === 'wind' ? 'flute' : p.family === 'reed' ? (p.reed ?? 'oboe') : p.family === 'brass' ? (p.brass ?? 'trumpet') : p.family === 'plucked' ? 'harp' : p.family === 'mallet' ? 'glockenspiel' : 'timpani';
+  const inst: Inst = p.family === 'piano' ? p.kind : p.family === 'bowed' ? (id === 'viola' || id === 'cello' || id === 'bass' ? id : 'violin') : p.family === 'wind' ? 'flute' : p.family === 'reed' ? (p.reed ?? 'oboe') : p.family === 'brass' ? (p.brass ?? 'trumpet') : p.family === 'plucked' ? 'harp' : p.family === 'mallet' ? 'glockenspiel' : p.family === 'consort' ? 'volute' : 'timpani';
   return { family: p.family, kind: p.kind, cello: inst === 'cello' || inst === 'bass', bass: inst === 'bass', inst };
 };
 export function ensembleSeats(parts: SeatIn[], aspect = 2): Seat[] {
@@ -481,6 +496,8 @@ export function ensembleSeats(parts: SeatIn[], aspect = 2): Seat[] {
       const T = p.kind === 'grand' ? chain(translate(x - 1.0, y, z), rotY(Math.PI / 2)) : chain(translate(x, y, z - 0.1), rotY(Math.PI));
       return { T, c: [x, y, z], r: 1.05, top: y + 1.75 };
     }
+    // the volute stands on the floor, its bass turn and tallest pipes at the back
+    if (p.family === 'consort') return { T: chain(translate(x, y, z), rotY(face - 0.6)), c: [x, y, z], r: 1.4, top: y + 2.15 };
     // held about where a seated player holds it, turned to its hero angle (the single instrument's
     // camera yaw); the renderer's world is mirrored in x: −x is the audience's left
     const cello = p.family === 'bowed' && (p.bowed?.id === 'cello' || p.bowed?.id === 'bass');
@@ -578,7 +595,7 @@ function drawRisers(b: Batch, st: Scene3State, rs: Riser[]): void {
 
 function ensSeat(st: Scene3State, i: number, key: string): EnsSeat {
   let e = st.ens[i];
-  if (!e || e.key !== key) e = st.ens[i] = { key, bowed: null, pianoPose: newPianoPose(), windPose: newWindPose(), timpPose: null, str: new AutoScale(2e-6, 0.99) };
+  if (!e || e.key !== key) e = st.ens[i] = { key, bowed: null, pianoPose: newPianoPose(), windPose: newWindPose(), timpPose: null, volutePose: newVolutePose(), str: new AutoScale(2e-6, 0.99) };
   return e;
 }
 
@@ -631,6 +648,9 @@ function buildEnsemble(b: Batch, si: SceneIn, parts: EnsPartIn[], st: Scene3Stat
     } else if (p.family === 'brass' && p.brass === 'trombone') {
       const tm = tromboneModel(st, tromboneSizeIn(p.fr, p.tromboneSize));
       poseTrombone(b, tm, p.fr, e.windPose, si.dt, si.now, si.rms, tm.held, p.tromboneSize);
+    } else if (p.family === 'consort') {
+      if (!st.volute) st.volute = timed(st, () => buildVoluteModel());
+      poseVolute(b, st.volute, p.fr, e.volutePose);
     } else if (p.family === 'brass') {
       if (!st.trumpet) st.trumpet = timed(st, () => buildTrumpetModel());
       poseTrumpet(b, st.trumpet, p.fr, e.windPose, si.dt, si.now, si.rms);
@@ -696,7 +716,7 @@ export function ensembleView(parts: EnsPartIn[], aspect = 2, clearTop = 0): View
     top = Math.max(top, s.top);
   }
   const yaw = 0;
-  const pitch = rs.length ? (aspect < TALL ? ORCH_PITCH.tall : ORCH_PITCH.wide) : parts.some((p) => p.family === 'piano') ? 0.42 : top > 1.5 ? 0.36 : 0.32;
+  const pitch = rs.length ? (aspect < TALL ? ORCH_PITCH.tall : ORCH_PITCH.wide) : parts.some((p) => p.family === 'piano' || p.family === 'consort') ? 0.42 : top > 1.5 ? 0.36 : 0.32;
   const target: Vec3 = [(x0 + x1) / 2, top * 0.42, (z0 + z1) / 2];
   const dir: Vec3 = [Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), -Math.cos(pitch) * Math.cos(yaw)];
   const f: Vec3 = [-dir[0], -dir[1], -dir[2]];

@@ -23,6 +23,8 @@ import { drawTuba, newTubaState, tubaBox, type TubaState } from './tuba-draw.ts'
 import { drawHarp, harpBox, newHarpState, type HarpState } from './harp-draw.ts';
 import { drawGlock, glockBox, newGlockState, type GlockState } from './glock-draw.ts';
 import { drawTimpani, timpaniBox, newTimpaniState, type TimpaniState } from './timpani-draw.ts';
+import { drawVolute, newVoluteState, voluteBox, type VoluteState } from './volute-draw.ts';
+import { linePen } from './vector/pen.ts';
 import { AutoScale, BOWED_PLAN, FL_LEN, ModeField, bowReach, bowedShapes, bowedSpan, drawBowed, drawFlute, drawTrumpet, trumpetBox, type BowedGeom, type BowedState, type FluteState, type TrumpetState } from './stage-draw.ts';
 
 export interface Cell {
@@ -51,6 +53,7 @@ export interface PartDraw {
   harp?: HarpState;
   glock?: GlockState;
   timpani?: TimpaniState;
+  volute?: VoluteState;
   piano?: { st: PianoState; field: ModeField; vfield?: Contours };
 }
 
@@ -60,6 +63,7 @@ export function newPartDraw(v: Voice): PartDraw {
     // (a coarser mode field than the single instrument's: six of them are drawn every frame)
     return { voice: v, bowed: { geom: { id: inst, ...bowedGeometry(inst) }, st: { strScale: new AutoScale(2e-6), lvlScale: new AutoScale(1e-6, 0.995) }, field: new ModeField(96, 54, 1.8, 0.6, true) } };
   if (inst === 'flute') return { voice: v, flute: { pScale: new AutoScale(1e-6), jetScale: new AutoScale(1e-9), env: new Float32Array(0) } as FluteState };
+  if (inst === 'volute') return { voice: v, volute: newVoluteState() };
   if (inst === 'trumpet') return { voice: v, trumpet: { pScale: new AutoScale(1e-6), env: new Float32Array(0) } };
   if (inst === 'trombone') return { voice: v, trombone: newTromboneState() };
   if (inst === 'tuba') return { voice: v, tuba: newTubaState() };
@@ -173,6 +177,11 @@ function seatOf(v: Voice, upright: boolean): Seat {
   if (VOICE_INFO[v].instrument === 'timpani') {
     // (the set from the audience, its drums side by side, either way)
     const b = timpaniBox();
+    return { across: upright ? b.w : b.h, along: upright ? b.h : b.w, pad: 0, lo: 0, hi: 0 };
+  }
+  if (VOICE_INFO[v].instrument === 'volute') {
+    // (from above, its plan as the single stage draws it, either way)
+    const b = voluteBox();
     return { across: upright ? b.w : b.h, along: upright ? b.h : b.w, pad: 0, lo: 0, hi: 0 };
   }
   return { across: FLUTE_ACROSS, along: FL_LEN / (upright ? 0.86 : 0.9), pad: 0, lo: 0, hi: 0 };
@@ -596,6 +605,14 @@ export function syncPianoState(st: PianoState, p: PartLive): void {
  *  was a flute, two empty seats and a bassoon, on a computer and on a phone. */
 export const drawable = (c: Cell): boolean => c.w >= 2 && c.h >= 8;
 
+/** the line pen the volute is drawn through on the vector display, one per context and theme */
+let volutePen: { pen: CanvasRenderingContext2D; ctx: CanvasRenderingContext2D; theme: unknown } | null = null;
+function voluteLines(ctx: CanvasRenderingContext2D): CanvasRenderingContext2D {
+  const t = theme();
+  if (!volutePen || volutePen.ctx !== ctx || volutePen.theme !== t) volutePen = { pen: linePen(ctx, { [t.ink.sound]: V.sound, [t.ink.warm]: V.sound, [t.ink.cool]: V.slot1 }), ctx, theme: t };
+  return volutePen.pen;
+}
+
 /** draw the ensemble: each part in its cell (stage coordinates, the top band already translated) */
 export function drawEnsemble(ctx: CanvasRenderingContext2D, cells: Cell[], parts: PartLive[], draws: PartDraw[], keysOf: (p: PartLive) => import('@piano-model/engine').KeySummary[], now: number, vector = false): void {
   // the bows: each drawn after every instrument, over the whole stage (never cut at its own cell's edge)
@@ -628,6 +645,8 @@ export function drawEnsemble(ctx: CanvasRenderingContext2D, cells: Cell[], parts
     else if (d.harp) (vector ? drawHarpV : drawHarp)(ctx, c.w, c.h, fr, d.harp);
     else if (d.glock) (vector ? drawGlockV : drawGlock)(ctx, c.w, c.h, fr, d.glock);
     else if (d.timpani) (vector ? drawTimpaniV : drawTimpani)(ctx, c.w, c.h, fr, d.timpani);
+    // (the volute has no drawing of its own in lines: its painted one through a line pen, ui/vector/pen.ts)
+    else if (d.volute) drawVolute(vector ? voluteLines(ctx) : ctx, c.w, c.h, fr, d.volute, now);
     else if (d.piano) {
       const st = d.piano.st;
       syncPianoState(st, p);

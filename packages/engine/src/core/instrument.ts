@@ -1,10 +1,10 @@
-// Common surface of every instrument core (piano, bowed strings, flute) so the
+// Common surface of every instrument core (piano, bowed strings, winds, the volute) so the
 // worklet, the main-thread API and the UI can host any of them.
 
 import type { KeySummary } from '../api/messages.ts';
 
-export type InstrumentId = 'piano' | 'violin' | 'viola' | 'cello' | 'bass' | 'harp' | 'flute' | 'oboe' | 'clarinet' | 'bassoon' | 'horn' | 'trumpet' | 'trombone' | 'tuba' | 'timpani' | 'glockenspiel';
-export const INSTRUMENT_IDS: InstrumentId[] = ['piano', 'violin', 'viola', 'cello', 'bass', 'harp', 'flute', 'oboe', 'clarinet', 'bassoon', 'horn', 'trumpet', 'trombone', 'tuba', 'timpani', 'glockenspiel'];
+export type InstrumentId = 'piano' | 'violin' | 'viola' | 'cello' | 'bass' | 'harp' | 'flute' | 'oboe' | 'clarinet' | 'bassoon' | 'horn' | 'trumpet' | 'trombone' | 'tuba' | 'timpani' | 'glockenspiel' | 'volute';
+export const INSTRUMENT_IDS: InstrumentId[] = ['piano', 'violin', 'viola', 'cello', 'bass', 'harp', 'flute', 'oboe', 'clarinet', 'bassoon', 'horn', 'trumpet', 'trombone', 'tuba', 'timpani', 'glockenspiel', 'volute'];
 /** the bowed strings (bowed.ts), high to low */
 export type BowedId = 'violin' | 'viola' | 'cello' | 'bass';
 export const isBowed = (id: string): id is BowedId => id === 'violin' || id === 'viola' || id === 'cello' || id === 'bass';
@@ -39,8 +39,9 @@ export const PLAYBACK_DB: Partial<Record<InstrumentId, number>> = { trombone: 9,
  *  trombone: the lips in a cup mouthpiece on a cylindrical slide and a wide bell; the tuba: the horn's lips
  *  and conical bore at five metres, wide, with four valves) and the
  *  percussion (the timpani: membranes over kettles, struck with felt mallets) and the mallet instruments
- *  (the glockenspiel: steel bars struck with hard mallets and left to ring) */
-export type Family = 'piano' | 'bowed' | 'plucked' | 'wind' | 'reed' | 'brass' | 'percussion' | 'mallet';
+ *  (the glockenspiel: steel bars struck with hard mallets and left to ring), and the consort (the volute, an
+ *  instrument that does not exist: each key bows a string, blows a pipe and strikes a bar on one soundboard) */
+export type Family = 'piano' | 'bowed' | 'plucked' | 'wind' | 'reed' | 'brass' | 'percussion' | 'mallet' | 'consort';
 export const INSTRUMENT_INFO: Record<InstrumentId, { label: string; family: Family; lo: number; hi: number; blurb: string }> = {
   piano: { label: 'Piano', family: 'piano', lo: 21, hi: 108, blurb: 'Felt hammers, 2–3 stiff strings per note, a shared soundboard.' },
   violin: { label: 'Violin', family: 'bowed', lo: 55, hi: 100, blurb: 'Four strings G3–E5, bowed with stick–slip friction, on a resonant body.' },
@@ -54,6 +55,7 @@ export const INSTRUMENT_INFO: Record<InstrumentId, { label: string; family: Fami
   bassoon: { label: 'Bassoon', family: 'reed', lo: 34, hi: 76, blurb: 'A double reed on a long, narrow conical bore folded in two: a dark, reedy bass, overblown at the octave.' },
   horn: { label: 'Horn', family: 'brass', lo: 34, hi: 77, blurb: 'Buzzing lips on a long tube wound in a circle, the hand in its bell: the lips pick a partial high in its series.' },
   trumpet: { label: 'Trumpet', family: 'brass', lo: 52, hi: 86, blurb: 'Buzzing lips driving a bore; the valves lengthen it, the lips pick its partial.' },
+  volute: { label: 'Volute', family: 'consort', lo: 36, hi: 84, blurb: 'An instrument that does not exist: each key bows a string, blows a pipe and strikes a bar, all on one soundboard.' },
   trombone: { label: 'Trombone', family: 'brass', lo: 28, hi: 77, blurb: 'Buzzing lips on a cylindrical slide and a wide bell: the slide lengthens the tube, the lips pick its partial.' },
   tuba: { label: 'Tuba', family: 'brass', lo: 24, hi: 65, blurb: 'Buzzing lips on the widest, most conical bore of the brass, five metres long: four valves lengthen it, the lips pick its partial.' },
   timpani: { label: 'Timpani', family: 'percussion', lo: 36, hi: 57, blurb: 'Four kettledrums struck with felt mallets: the air on the heads draws their modes into a pitch; pedals tune them.' },

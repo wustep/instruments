@@ -135,8 +135,9 @@ describe('orchestra: the pieces', () => {
     expect(song.duration).toBeLessThan(191);
     expect(song.bars).toHaveLength(98);
     const seats = ['flute', 'oboe', 'clarinet', 'bassoon', 'horn', 'trumpet', 'trombone', 'tuba', 'timpani', 'glockenspiel', 'harp', 'grand', 'violin', 'violin', 'viola', 'cello', 'bass'];
-    // every instrument of the page but the upright (the grand is the piano), the violin twice
-    expect([...new Set(seats.map((v) => VOICE_INFO[v as never].instrument))].sort()).toEqual([...INSTRUMENT_IDS].sort());
+    // every acoustic instrument of the page but the upright (the grand is the piano), the violin twice (the
+    // volute, which does not exist, is not in it)
+    expect([...new Set(seats.map((v) => VOICE_INFO[v as never].instrument))].sort()).toEqual(INSTRUMENT_IDS.filter((id) => id !== 'volute').sort());
     const plan = piecePlan(po, song.lines, 17);
     expect(lineupOf(plan)).toEqual(seats);
     // each line on its own seat, as written (no transposition, nothing folded by octaves)

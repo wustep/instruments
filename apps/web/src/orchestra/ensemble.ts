@@ -12,7 +12,7 @@ import { createInstrument, foresees, isBowed, PLAYBACK_DB, pianoKeySummary, proc
 import { aftertouch, audio, fetchDesigns, restLevel, sendLevel, type Route } from '../audio.ts';
 import { modLines, PartLevels, volumeRef } from '../expression.ts';
 import type { FileEvent, MidiLine, MidiSong } from '../midi-file.ts';
-import { addPart, autoPlan, deskOf, fitLineup, fitsStage, isKeyboard, lineupOf, lineupPlan, mayBecome, placeNote, planOf, playersOf, playsNote, reassign, removePart, setPartLines, setPartVoice, setRoute, shiftsOf, tromboneSizeOf, voiceFromName, voiceFromProgram, VOICE_INFO, VOICES, type Plan, type TromboneSize, type Voice } from './assign.ts';
+import { addPart, autoPlan, deskOf, fitLineup, fitsStage, isChordal, isKeyboard, lineupOf, lineupPlan, mayBecome, placeNote, planOf, playersOf, playsNote, reassign, removePart, setPartLines, setPartVoice, setRoute, shiftsOf, tromboneSizeOf, voiceFromName, voiceFromProgram, VOICE_INFO, VOICES, type Plan, type TromboneSize, type Voice } from './assign.ts';
 import { carryKeys, defaultKeys, keyParts, keysFor, keyTargets, setSplit, toggleKey, toggleKeys, type KeysChoice, type KeyTarget } from './keys.ts';
 import { busGain } from './mix.ts';
 import { dbGain, piecePlan, pieceTrims, type Piece } from './pieces.ts';
@@ -737,7 +737,8 @@ class Ensemble implements Route {
     this.noteOff(midi);
     const voices = this.parts.map((p) => p.voice);
     const busy = new Set<number>();
-    for (const ts of this.live.values()) for (const t of ts) if (!isKeyboard(voices[t.part] ?? 'grand')) busy.add(t.part);
+    // (a volute, like a piano, is never busy: it holds chords)
+    for (const ts of this.live.values()) for (const t of ts) if (!isChordal(voices[t.part] ?? 'grand')) busy.add(t.part);
     const ts = keyTargets(midi, this.keys, voices, busy);
     // split, every melodic instrument busy: the one that takes it lets go of its old note
     if (this.keys.split) for (const t of ts) if (busy.has(t.part)) for (const [m, xs] of [...this.live]) if (xs.some((x) => x.part === t.part)) this.noteOff(m);

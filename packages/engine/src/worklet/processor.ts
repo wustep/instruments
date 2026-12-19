@@ -441,6 +441,7 @@ class InstrumentProcessor extends AudioWorkletProcessor {
       glock: (v as { glock?: never }).glock,
       trombone: (v as { trombone?: never }).trombone,
       strings: (v as { strings?: never }).strings,
+      volute: (v as { volute?: never }).volute,
       modeFreqs: core.id === 'flute' || core.id === 'oboe' || core.id === 'clarinet' || core.id === 'bassoon' || core.id === 'horn' || core.id === 'trombone' || core.id === 'tuba' || core.id === 'timpani' || core.id === 'harp' || core.id === 'glockenspiel' ? Array.from(core.modeFrequencies) : undefined,
     });
   }

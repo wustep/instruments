@@ -57,12 +57,13 @@ describe('an address that is none of the app’s is a 404, with the page that sa
     expect(html).toContain('<meta name="robots" content="noindex" />');
     const links = [...html.matchAll(/<a href="\/([a-z-]+)">([a-z]+)<\/a>/g)].map((m) => m[1]);
     // (the instruments in the picker's families and their order, views/stage.ts `groupOf`: what is struck or
-    // plucked first, the harp beside the piano; then the strings, the woodwinds, the brass, the percussion)
-    const rank = (f: string) => (f === 'piano' || f === 'plucked' ? 0 : f === 'bowed' ? 1 : f === 'brass' ? 3 : f === 'percussion' || f === 'mallet' ? 4 : 2);
+    // plucked first, the harp beside the piano; then the strings, the woodwinds, the brass, the percussion; the
+    // one that does not exist, the volute, last)
+    const rank = (f: string) => (f === 'piano' || f === 'plucked' ? 0 : f === 'bowed' ? 1 : f === 'brass' ? 3 : f === 'percussion' || f === 'mallet' ? 4 : f === 'consort' ? 5 : 2);
     const picker = [...INSTRUMENT_IDS].sort((x, y) => rank(INSTRUMENT_INFO[x].family) - rank(INSTRUMENT_INFO[y].family));
     expect(links).toEqual([...picker, 'orchestra', ...Object.keys(PIECE_PATHS), 'measurements', 'notes']);
     const fams = [...html.matchAll(/<span class="nf-fam">(.*?)<\/span>/g)].map((m) => [...m[1].matchAll(/href="\/([a-z-]+)"/g)].map((x) => x[1]));
-    expect(fams.slice(0, 5)).toEqual([0, 1, 2, 3, 4].map((r) => picker.filter((id) => rank(INSTRUMENT_INFO[id].family) === r)));
+    expect(fams.slice(0, 6)).toEqual([0, 1, 2, 3, 4, 5].map((r) => picker.filter((id) => rank(INSTRUMENT_INFO[id].family) === r)));
     for (const l of links) expect(served(`/${l}`), l).toBe(true);
   });
 });

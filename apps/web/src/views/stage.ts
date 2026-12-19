@@ -22,11 +22,13 @@ import type { Sheet, SheetHost } from '../sheet/view.ts';
 import { AutoScale, INK as STAGE_INK, ModeField, drawBowed, drawFlute, drawSpectrum, drawTrumpet, rgba, spectrumBox, type BowedGeom, type BowedState } from '../ui/stage-draw.ts';
 import { drawPiano, keysAcross, newPianoState, stringAt } from '../ui/piano-draw.ts';
 import { drawRoom, newRoomState, roomRect } from '../ui/room-draw.ts';
+import { drawVolute, newVoluteState } from '../ui/volute-draw.ts';
 import { createHandBow, type HandBow } from '../ui/hand-bow.ts';
 import { stageKnob } from '../ui/stage-knob.ts';
 import { LID_RESTS, lidNotch, lidSettle, onNotch } from '../ui/lid.ts';
 import { theme, themeEpoch } from '../themes/index.ts';
-import { Contours, SCOPE_INK_V, SPECTRUM_INK_V, SPECTRUM_INK_V_PIANO, drawBassoonV, drawBowedV, drawClarinetV, drawFluteV, drawGlockV, drawHarpV, drawOboeV, drawPianoV, drawRoomV, drawTrumpetV, drawHornV, drawTromboneV, drawTubaV, drawTimpaniV, glow, loadVectorFont, slotColor } from '../ui/vector/index.ts';
+import { Contours, SCOPE_INK_V, SPECTRUM_INK_V, SPECTRUM_INK_V_PIANO, drawBassoonV, drawBowedV, drawClarinetV, drawFluteV, drawGlockV, drawHarpV, drawOboeV, drawPianoV, drawRoomV, drawTrumpetV, drawHornV, drawTromboneV, drawTubaV, drawTimpaniV, glow, loadVectorFont, slotColor, V } from '../ui/vector/index.ts';
+import { linePen } from '../ui/vector/pen.ts';
 import { drawOboe, newOboeState } from '../ui/oboe-draw.ts';
 import { drawClarinet, newClarinetState } from '../ui/clarinet-draw.ts';
 import { drawBassoon, newBassoonState } from '../ui/bassoon-draw.ts';
@@ -115,6 +117,12 @@ const GLOCK_KNOBS: KnobSpec[] = [
   { key: 'damp', label: 'Damping', short: 'damp', sub: 'a key let go: the bar rings on (0) … the hand stops it (1)', min: 0, max: 1, step: 0.01, fmt: (v) => (v < 0.02 ? 'l.v.' : fmt(v, 2)) },
   { key: 'roll', label: 'Roll', short: 'roll', sub: 'a held key rolls, the two mallets in turn: single strokes (0) … a fast roll', min: 0, max: 1, step: 0.01, fmt: (v) => (v < 0.02 ? 'off' : fmt(v, 2)) },
 ];
+const VOLUTE_KNOBS: KnobSpec[] = [
+  { key: 'weave', label: 'Weave', short: 'weave', sub: 'the strings alone … the pipes alone', min: 0, max: 1, step: 0.01, fmt: (v) => (v < 0.02 ? 'strings' : v > 0.98 ? 'pipes' : `${Math.round((1 - v) * 100)} : ${Math.round(v * 100)}`) },
+  { key: 'swell', label: 'Swell', short: 'swell', sub: 'the band’s speed and the wind together, × nominal', min: 0.3, max: 1.8, step: 0.01, fmt: (v) => `×${fmt(v, 2)}` },
+  { key: 'strike', label: 'Mallets', short: 'mallets', sub: 'how hard the bars are struck; at 0 they stay silent', min: 0, max: 2, step: 0.01, fmt: (v) => `×${fmt(v, 2)}` },
+  { key: 'halo', label: 'Halo', short: 'halo', sub: 'the sympathetic strings’ hold on the bridge', min: 0, max: 2, step: 0.01, fmt: (v) => `×${fmt(v, 2)}` },
+];
 const PRESET_SHORT: Record<string, string> = { grand: 'grand', upright: 'upright', 'honky-tonk': 'honky-tonk', prepared: 'prepared' };
 /** presets offered on the stage; 'honky-tonk' and 'prepared' still exist in the engine
  *  (PRESETS) and come back by adding them here */
@@ -122,18 +130,19 @@ const VISIBLE_PRESETS = ['grand', 'upright'];
 
 /** how many of each one lineup may have (a tap on its button adds one, past this it has none; a
  *  section's menu adds more desks, as far as the stage has room: assign.ts fitsStage) */
-const MOST: Record<Voice, number> = { flute: 2, oboe: 2, clarinet: 2, bassoon: 2, horn: 4, trumpet: 2, trombone: 3, tuba: 1, timpani: 2, violin: 3, viola: 2, cello: 2, bass: 2, harp: 2, glockenspiel: 1, grand: 2, upright: 2 };
+const MOST: Record<Voice, number> = { flute: 2, oboe: 2, clarinet: 2, bassoon: 2, horn: 4, trumpet: 2, trombone: 3, tuba: 1, timpani: 2, violin: 3, viola: 2, cello: 2, bass: 2, harp: 2, glockenspiel: 1, volute: 1, grand: 2, upright: 2 };
 const familyOf = (v: Voice) => INSTRUMENT_INFO[VOICE_INFO[v].instrument].family;
 /** the picker's groups, as a score orders them after the keys (the harp is written with them): the eye finds
- *  a family, then the instrument */
-const GROUPS = ['keys', 'strings', 'woodwinds', 'brass', 'percussion'] as const;
+ *  a family, then the instrument; the one that does not exist (the volute) last, a group of its own */
+const GROUPS = ['keys', 'strings', 'woodwinds', 'brass', 'percussion', 'invented'] as const;
 const groupOf = (id: InstrumentId): (typeof GROUPS)[number] => {
   const f = INSTRUMENT_INFO[id].family;
-  return f === 'piano' || f === 'plucked' ? 'keys' : f === 'bowed' ? 'strings' : f === 'brass' ? 'brass' : f === 'percussion' || f === 'mallet' ? 'percussion' : 'woodwinds';
+  return f === 'piano' || f === 'plucked' ? 'keys' : f === 'bowed' ? 'strings' : f === 'brass' ? 'brass' : f === 'percussion' || f === 'mallet' ? 'percussion' : f === 'consort' ? 'invented' : 'woodwinds';
 };
 /** where the picker folds behind one button (a sheet of every instrument, large enough to read and to
- *  touch): a phone either way up, a narrow window */
-const COMPACT = '(max-width: 1340px), (max-height: 500px) and (orientation: landscape)';
+ *  touch): a phone either way up, a narrow window (the seventeenth, the volute, made the bar's row 1392 px at
+ *  its fullest: under 1410 px it folds) */
+const COMPACT = '(max-width: 1410px), (max-height: 500px) and (orientation: landscape)';
 /** where the stage's own tools (the view, the piano's case) sit in the band under the bar, beside the readout */
 const PHONE = '(max-width: 760px)';
 /** where the bar has no room for the piano's kind beside the view (a phone either way up, a narrow window):
@@ -157,7 +166,7 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
 
   // ---------------------------------------------------------------- picker
   // (the double bass's name under its glyph is "bass", one word as the others are, and the glockenspiel's
-  // "glock", as its players call it: sixteen names share one row; the full name is the accessible name and
+  // "glock", as its players call it: seventeen names share one row; the full name is the accessible name and
   // the tooltip)
   const instBtns = INSTRUMENT_IDS.map((id) => {
     const b = h(
@@ -594,6 +603,40 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
     const y0 = r.top + top.getBoundingClientRect().height;
     return { fx: l.fx + r.left, fy: l.fy + y0, tx: l.tx + r.left, ty: l.ty + y0, pos: l.pos, hair: bowedGeom!.bowLength };
   };
+  // the volute in 2D: a hand anywhere on the stage, across from the strings to the pipes (the weave),
+  // up and down the swell; from where the knobs stand (a drag, not a jump)
+  const voluteHand = (() => {
+    let from: { x: number; y: number; weave: number; swell: number; id: number } | null = null;
+    const offered = () => family() === 'consort' && !(want3d && s3) && !ensemble.active;
+    const at = (e: PointerEvent) => {
+      const r = canvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top - top.getBoundingClientRect().height };
+    };
+    const end = () => {
+      from = null;
+      voluteState.hand = null;
+    };
+    canvas.addEventListener('pointermove', (e) => {
+      if (!from || e.pointerId !== from.id) return;
+      const r = canvas.getBoundingClientRect();
+      const weave = Math.round(Math.min(1, Math.max(0, from.weave + (1.25 * (e.clientX - from.x)) / Math.max(200, r.width))) * 100) / 100;
+      const swell = Math.round(Math.min(1.8, Math.max(0.3, from.swell - (2.2 * (e.clientY - from.y)) / Math.max(200, r.height))) * 100) / 100;
+      voluteState.hand = at(e);
+      audio.setParams({ weave, swell });
+      syncKnobs({ ...currentParams(), weave, swell });
+    });
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+    return {
+      down(e: PointerEvent) {
+        if (!offered() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        canvas.setPointerCapture?.(e.pointerId);
+        from = { x: e.clientX, y: e.clientY, weave: paramOf('weave', 0.5), swell: paramOf('swell', 1), id: e.pointerId };
+        voluteState.hand = at(e);
+      },
+      drop: end,
+    };
+  })();
   const hand2d = createHandBow(canvas, hand2dLine, () => Infinity);
   hands.push(hand2d);
   // tests: where the 2D stage last drew the hair (client px) and the contact point along it
@@ -719,6 +762,7 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
   canvas.addEventListener('pointerdown', (e) => {
     downAt = { x: e.clientX, y: e.clientY };
     hand2d.down(e);
+    voluteHand.down(e);
   });
   canvas.addEventListener('pointerup', (e) => {
     if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6) return;
@@ -779,7 +823,7 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
   // ---------------------------------------------------------------- knobs
   const knobsFor = (id: InstrumentId) => {
     const f = INSTRUMENT_INFO[id].family;
-    return f === 'piano' ? PIANO_KNOBS : f === 'bowed' ? BOWED_KNOBS : f === 'plucked' ? HARP_KNOBS : f === 'mallet' ? GLOCK_KNOBS : f === 'percussion' ? TIMPANI_KNOBS : id === 'horn' ? HORN_KNOBS : id === 'tuba' ? TUBA_KNOBS : id === 'trombone' ? TROMBONE_KNOBS : f === 'brass' ? TRUMPET_KNOBS : f === 'reed' ? OBOE_KNOBS : FLUTE_KNOBS;
+    return f === 'piano' ? PIANO_KNOBS : f === 'bowed' ? BOWED_KNOBS : f === 'plucked' ? HARP_KNOBS : f === 'mallet' ? GLOCK_KNOBS : f === 'consort' ? VOLUTE_KNOBS : f === 'percussion' ? TIMPANI_KNOBS : id === 'horn' ? HORN_KNOBS : id === 'tuba' ? TUBA_KNOBS : id === 'trombone' ? TROMBONE_KNOBS : f === 'brass' ? TRUMPET_KNOBS : f === 'reed' ? OBOE_KNOBS : FLUTE_KNOBS;
   };
   let knobEls: { c: KnobSpec; k: ReturnType<typeof knob> }[] = [];
   /** the theme the knobs' slot colours were last set in (the palette is a theme's) */
@@ -851,6 +895,10 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
   const harpState = newHarpState();
   const glockState = newGlockState();
   const timpaniState = newTimpaniState();
+  const voluteState = newVoluteState();
+  /** the volute on the vector display: its own drawing through a line pen (ui/vector/pen.ts), as the
+   *  pianos' action close-up is */
+  let volutePen: { pen: CanvasRenderingContext2D; ctx: CanvasRenderingContext2D; epoch: number } | null = null;
   const roomState = newRoomState();
   const tdBuf = new Float32Array(2048);
   const fields = { piano: new ModeField(208, 100, 2.2, 3), bowed: new ModeField(150, 84, 1.8, 0.6, true) };
@@ -1062,6 +1110,7 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
   };
   const applyInstrument = (id: InstrumentId) => {
     for (const hb of hands) hb.drop();
+    voluteHand.drop();
     inst = id;
     fadeIn();
     instBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(INSTRUMENT_IDS[i] === id)));
@@ -1170,7 +1219,7 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
       const si = frame?.strings?.findIndex((s) => s.bowing) ?? -1;
       const name = si >= 0 ? bowedGeom.strings[si].name : (/^(\S+) string/.exec(e.meta)?.[1] ?? '');
       scopeCap.textContent = `${name} string · ${b.changing ? 'bow change' : b.dir > 0 ? 'down-bow' : 'up-bow'} · ${Math.round(100 * b.pos)} % from the frog`;
-    } else scopeCap.textContent = family() === 'wind' ? 'jet' : family() === 'brass' ? `lips · ${e.meta}` : family() === 'reed' ? `reed · ${e.meta}` : family() === 'percussion' ? `mallet · ${e.meta}` : family() === 'plucked' ? `string · ${e.meta}` : family() === 'mallet' ? `bar · ${e.meta}` : '';
+    } else scopeCap.textContent = family() === 'wind' ? 'jet' : family() === 'brass' ? `lips · ${e.meta}` : family() === 'reed' ? `reed · ${e.meta}` : family() === 'percussion' ? `mallet · ${e.meta}` : family() === 'plucked' ? `string · ${e.meta}` : family() === 'mallet' ? `bar · ${e.meta}` : family() === 'consort' ? `band, jet · ${e.meta}` : '';
   };
 
   /** how far down from the instrument area's top the file player's row lies over it (px): a narrow
@@ -1261,6 +1310,9 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
     } else if (family() === 'percussion') {
       // (the timpani keep clear of the file player at the top of the stage, as the reeds do)
       (vec ? drawTimpaniV : drawTimpani)(ctx, w, ih, frame, timpaniState, player.el.hidden ? 0 : Math.max(0, Math.round(player.el.getBoundingClientRect().bottom - top.getBoundingClientRect().bottom)));
+    } else if (family() === 'consort') {
+      if (vec && (!volutePen || volutePen.ctx !== ctx || volutePen.epoch !== themeEpoch())) volutePen = { pen: linePen(ctx, { [STAGE_INK.sound]: V.sound, [STAGE_INK.warm]: V.sound, [STAGE_INK.cool]: V.slot1 }), ctx, epoch: themeEpoch() };
+      drawVolute(vec && volutePen ? volutePen.pen : ctx, w, ih, frame, voluteState, now);
     }
     else if (family() === 'reed') {
       // (the oboe keeps clear of the file player at the top of the stage, as the bass does)
@@ -1280,7 +1332,7 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
     }
     const fam = family();
     const grand = fam === 'piano' && !(audio.preset === 'upright' || audio.preset === 'honky-tonk') && !ens;
-    const src = ens ? { x: w / 2, y: ih / 2 } : fam === 'piano' ? pianoState.src : fam === 'bowed' ? { x: w * 0.62, y: ih / 2 } : fam === 'brass' ? ((inst === 'horn' ? hornState : inst === 'trombone' ? tromboneState : inst === 'tuba' ? tubaState : trumpetState).src ?? { x: w * 0.85, y: ih * 0.55 }) : fam === 'reed' ? ((inst === 'clarinet' ? clarinetState : inst === 'bassoon' ? bassoonState : oboeState).src ?? { x: w * 0.8, y: ih * 0.5 }) : fam === 'percussion' ? (timpaniState.src ?? { x: w * 0.5, y: ih * 0.45 }) : fam === 'plucked' ? (harpState.src ?? { x: w * 0.5, y: ih * 0.5 }) : fam === 'mallet' ? (glockState.src ?? { x: w * 0.5, y: ih * 0.5 }) : { x: w * 0.5, y: ih * 0.45 };
+    const src = ens ? { x: w / 2, y: ih / 2 } : fam === 'piano' ? pianoState.src : fam === 'bowed' ? { x: w * 0.62, y: ih / 2 } : fam === 'brass' ? ((inst === 'horn' ? hornState : inst === 'trombone' ? tromboneState : inst === 'tuba' ? tubaState : trumpetState).src ?? { x: w * 0.85, y: ih * 0.55 }) : fam === 'reed' ? ((inst === 'clarinet' ? clarinetState : inst === 'bassoon' ? bassoonState : oboeState).src ?? { x: w * 0.8, y: ih * 0.5 }) : fam === 'percussion' ? (timpaniState.src ?? { x: w * 0.5, y: ih * 0.45 }) : fam === 'plucked' ? (harpState.src ?? { x: w * 0.5, y: ih * 0.5 }) : fam === 'mallet' ? (glockState.src ?? { x: w * 0.5, y: ih * 0.5 }) : fam === 'consort' ? { x: voluteState.at?.cx ?? w / 2, y: voluteState.at?.cy ?? ih / 2 } : { x: w * 0.5, y: ih * 0.45 };
     // (an ensemble's cells have no room drawn round them: its outline would cross the instruments)
     if (!in3d && !ens && !sheetOn) (vec ? drawRoomV : drawRoom)(ctx, w, ih, roomState, src, roomVal(), rms, now, grand ? { open: lidVal(), dir: -Math.PI / 4 } : null);
     // where the look shows the room as light (`DrawLook.roomLight`): the floor's brighter patch, the room's

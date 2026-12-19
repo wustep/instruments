@@ -13,11 +13,12 @@ import { TubaCore, type TubaParams } from './tuba.ts';
 import { HarpCore, type HarpParams } from './harp.ts';
 import { GlockenspielCore, type GlockParams } from './glockenspiel.ts';
 import { TimpaniCore, type TimpaniParams } from './timpani.ts';
+import { VoluteCore, type VoluteParams } from './volute.ts';
 import { type InstrumentCore, type InstrumentId } from './instrument.ts';
 import { PianoCore, type CoreOptions } from './piano-core.ts';
 import type { PianoParams } from './design.ts';
 
-export type AnyParams = Partial<PianoParams> | Partial<BowedParams> | Partial<FluteParams> | Partial<OboeParams> | Partial<ClarinetParams> | Partial<BassoonParams> | Partial<HornParams> | Partial<TromboneParams> | Partial<TrumpetParams> | Partial<TubaParams> | Partial<HarpParams> | Partial<TimpaniParams>;
+export type AnyParams = Partial<PianoParams> | Partial<BowedParams> | Partial<FluteParams> | Partial<OboeParams> | Partial<ClarinetParams> | Partial<BassoonParams> | Partial<HornParams> | Partial<TromboneParams> | Partial<TrumpetParams> | Partial<TubaParams> | Partial<HarpParams> | Partial<TimpaniParams> | Partial<VoluteParams>;
 
 export interface InstrumentOptions {
   sampleRate: number;
@@ -91,6 +92,8 @@ function makeCore(opts: InstrumentOptions): InstrumentCore & { process: PianoCor
     }
     case 'trumpet':
       return new TrumpetCore({ sampleRate: opts.sampleRate, params: opts.params as Partial<TrumpetParams>, dry: opts.dry, player: opts.player });
+    case 'volute':
+      return new VoluteCore({ sampleRate: opts.sampleRate, params: opts.params as Partial<VoluteParams>, dry: opts.dry, player: opts.player });
     default:
       return new PianoCore({ sampleRate: opts.sampleRate, preset: opts.preset, params: opts.params as Partial<PianoParams>, maxVoices: opts.maxVoices, dry: opts.dry, designs: opts.designs, player: opts.player }) as unknown as InstrumentCore & { process: PianoCore['process'] };
   }

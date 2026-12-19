@@ -12,7 +12,7 @@
 //
 // Soundings (/soundings) is an original symphony by GPT-6.3 Astra (OpenAI), CC0 1.0.
 // Four other files are originals: "Toward Morning", a symphonic movement, "Everything So Far", a
-// movement in 7/8, "Pass It On", a scherzo for all sixteen instruments, and "After You", a tango for
+// movement in 7/8, "Pass It On", a scherzo for all sixteen acoustic instruments, and "After You", a tango for
 // twelve, written for them by Fable 5.2 (Anthropic's Claude) in 2026 and given to the public domain
 // (CC0 1.0). Each has an address of its own, /symphony, /everything, /passiton and /tango (address.ts),
 // which opens its orchestra with the piece loaded. And one piece has no file at all: "Seeds" (orchestra/
@@ -564,6 +564,18 @@ export const DEMOS: Record<InstrumentId, Demo> = {
     lines: [3],
     // (bars of 4/4 are 1.33 s in the file: to the end of bar 27, after the second roll on A)
     end: 36,
+  },
+  volute: {
+    instrument: 'volute',
+    composer: 'Haydn',
+    title: 'Emperor Quartet, II: the hymn (on the volute)',
+    file: 'haydn-op76-3-ii.mid',
+    source: 'https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=385',
+    credit: 'String Quartet in C, Op. 76 No. 3, II. Poco adagio, cantabile: the "Kaiserhymne" as Haydn sets it before the variations, its four parts on one volute (every note inside its compass, C2–C6), each key a string, a pipe and a bar at once. Nothing was ever written for an instrument that does not exist. Typeset by Maurizio Tomasi from the Kalmus edition; Mutopia-2015/10/16-385; public domain. The file came with almost no dynamics: the score’s (piano, the fz on the tune’s last line, pianissimo at the close) are written into it here, and the tune’s own rise and fall, which is an editor’s.',
+    sha256: 'bed9a3ef39737f86dc2700167a8696dca3de85e2d62f4739daf99fcfe5b11852',
+    gain: -3,
+    // (the hymn's twenty bars: the viola and the cello rest from 97.5 s, where the violins' duet begins)
+    end: 99,
   },
 };
 

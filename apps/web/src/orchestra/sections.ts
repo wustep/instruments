@@ -5,14 +5,14 @@
 //
 // A section is changed as one (its instrument, its lines), grows by a desk (another seat like its last,
 // playing the same lines: a second player, assign.ts playersOf) or loses one, or leaves the stage. Seats
-// stay in the score's order; the families (woodwinds, brass, percussion, strings, keyboards) part the
-// routing grid's rows. Pure (no DOM, no audio), tested fast.
+// stay in the score's order; the families (woodwinds, brass, percussion, strings, keyboards, and the volute's
+// own) part the routing grid's rows. Pure (no DOM, no audio), tested fast.
 
 import { fitsStage, isKeyboard, lineupOf, mayBecome, planOf, seatFor, shiftsOf, VOICE_INFO, type LineInfo, type Part, type Plan, type Voice } from './assign.ts';
 import type { LineRule } from './rules.ts';
 
-export type Family = 'winds' | 'brass' | 'percussion' | 'harp' | 'strings' | 'keyboards';
-export const familyOf = (v: Voice): Family => (isKeyboard(v) ? 'keyboards' : v === 'harp' ? 'harp' : v === 'timpani' || v === 'glockenspiel' ? 'percussion' : v === 'horn' || v === 'trumpet' || v === 'trombone' || v === 'tuba' ? 'brass' : v === 'violin' || v === 'viola' || v === 'cello' || v === 'bass' ? 'strings' : 'winds');
+export type Family = 'winds' | 'brass' | 'percussion' | 'harp' | 'strings' | 'keyboards' | 'consort';
+export const familyOf = (v: Voice): Family => (isKeyboard(v) ? 'keyboards' : v === 'volute' ? 'consort' : v === 'harp' ? 'harp' : v === 'timpani' || v === 'glockenspiel' ? 'percussion' : v === 'horn' || v === 'trumpet' || v === 'trombone' || v === 'tuba' ? 'brass' : v === 'violin' || v === 'viola' || v === 'cello' || v === 'bass' ? 'strings' : 'winds');
 
 /** a section: its instrument, its seats (neighbours in the lineup, a desk each) and the lines they all play */
 export interface Section {

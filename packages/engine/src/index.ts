@@ -29,6 +29,7 @@ export type { GlockParams, GlockBar } from './core/glockenspiel.ts';
 export { GLOCK_LO, GLOCK_HI, GLOCK_BARS, GLOCK_BAR_WIDTH, GLOCK_BAR_THICK, glockBars, glockBarOf, barShape } from './core/glockenspiel.ts';
 export type { TimpaniParams, TimpaniDrum } from './core/timpani.ts';
 export { TIMPANI_LO, TIMPANI_HI, TIMPANI_DRUMS, besselJ } from './core/timpani.ts';
+export { voluteGeometry, CC_VOLUTE_SWELL, CC_VOLUTE_WEAVE, VOLUTE_LO, VOLUTE_HI, VOLUTE_PIPE_LO, type VoluteParams, type VoluteNote } from './core/volute.ts';
 export type { KeySummary, Stats, VisualFrame, TimpaniVisual, TimpaniDrumVisual, TromboneVisual, HarpVisual, GlockVisual } from './api/messages.ts';
 export {
   DEFAULT_PARAMS,
