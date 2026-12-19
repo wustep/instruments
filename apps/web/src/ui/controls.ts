@@ -2,6 +2,8 @@
 // assistive tech), pedals you can hold, and line-drawn instrument glyphs.
 
 import type { InstrumentId } from '@piano-model/engine';
+import { onTheme, theme } from '../themes/index.ts';
+import type { Pointer } from '../themes/types.ts';
 import { h } from './dom.ts';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -40,6 +42,16 @@ const arc = (r: number, a0: number, a1: number) => {
 const A0 = (-135 * Math.PI) / 180;
 const A1 = (135 * Math.PI) / 180;
 
+/** Turn a dial's pointer to the angle `a` on its 40 px face: the theme's own (themes/types.ts `Pointer`),
+ *  a hand from the cap's middle or a mark at its rim. */
+export function pointTo(ptr: SVGElement, a: number, [from, to]: Pointer): void {
+  const at = (r: number, f: number) => (r ? (20 + f * r).toFixed(2) : '20');
+  ptr.setAttribute('x1', at(from, Math.sin(a)));
+  ptr.setAttribute('y1', at(from, -Math.cos(a)));
+  ptr.setAttribute('x2', at(to, Math.sin(a)));
+  ptr.setAttribute('y2', at(to, -Math.cos(a)));
+}
+
 export function knob(c: KnobSpec, v0: number, onChange: (v: number) => void): { el: HTMLElement; set(v: number): void } {
   const track = svg('path', { d: arc(15, A0, A1), class: 'k-track' });
   const val = svg('path', { d: arc(15, A0, A0 + 0.01), class: 'k-val-arc' });
@@ -60,8 +72,7 @@ export function knob(c: KnobSpec, v0: number, onChange: (v: number) => void): { 
   const paint = () => {
     const a = A0 + (A1 - A0) * unit;
     val.setAttribute('d', arc(15, A0, Math.max(A0 + 0.01, a)));
-    ptr.setAttribute('x2', (20 + 9 * Math.sin(a)).toFixed(2));
-    ptr.setAttribute('y2', (20 - 9 * Math.cos(a)).toFixed(2));
+    pointTo(ptr, a, theme().chrome.knobPointer);
     const v = Math.round(fromUnit(c, unit) / c.step) * c.step;
     readout.textContent = c.fmt(v);
     input.value = String(unit);
@@ -109,6 +120,9 @@ export function knob(c: KnobSpec, v0: number, onChange: (v: number) => void): { 
     { passive: false },
   );
   paint();
+  // (another theme's pointer is another line; a knob no longer on the page, another instrument's, stops
+  // listening)
+  const off = onTheme(() => (el.isConnected ? paint() : off()));
   return {
     el,
     set(v: number) {
@@ -169,8 +183,8 @@ export function pedal(name: string, title: string, onValue: (v: number) => void)
 
 // ---------------------------------------------------------------- glyphs
 // Line drawings in the stage's style: thin ivory strokes, dark lacquer/ebony fills.
-// The violin family is drawn at true relative size (violin 356, viola 410, cello
-// 755 mm bodies), so the picker shows the instruments' scale.
+// The violin family is drawn in order of size (violin 356, viola 410, cello 755, double bass
+// 1110 mm bodies), so the picker shows the instruments' scale.
 
 // half-width of a violin-family body against position (fractions of body length),
 // with the upper and lower corners of the C-bouts
@@ -181,9 +195,17 @@ const OUTLINE: [number, number][] = [
   [0.6, 0.218], // lower corner
   [0.615, 0.21], [0.67, 0.262], [0.76, 0.29], [0.85, 0.284], [0.93, 0.24], [0.98, 0.15], [1, 0.05],
 ];
-function bodyPath(cx: number, top: number, len: number): string {
-  const pts = OUTLINE.map(([u, w]) => [cx - w * len, top + u * len]);
-  const right = OUTLINE.map(([u, w]) => [cx + w * len, top + u * len]).reverse();
+// the double bass: sloped shoulders (the upper bout widest a quarter of the way down), a broad lower bout
+const BASS_OUTLINE: [number, number][] = [
+  [0, 0.07], [0.03, 0.095], [0.1, 0.155], [0.18, 0.205], [0.26, 0.232], [0.31, 0.226],
+  [0.335, 0.214], // upper corner
+  [0.36, 0.178], [0.43, 0.168], [0.5, 0.172], [0.535, 0.188],
+  [0.555, 0.226], // lower corner
+  [0.575, 0.252], [0.66, 0.28], [0.76, 0.298], [0.86, 0.286], [0.94, 0.238], [0.98, 0.16], [1, 0.06],
+];
+function bodyPath(cx: number, top: number, len: number, outline = OUTLINE): string {
+  const pts = outline.map(([u, w]) => [cx - w * len, top + u * len]);
+  const right = outline.map(([u, w]) => [cx + w * len, top + u * len]).reverse();
   const all = [...pts, ...right];
   // smooth through the points (Catmull–Rom as cubic Béziers)
   let d = `M${all[0][0].toFixed(2)} ${all[0][1].toFixed(2)}`;
@@ -201,15 +223,17 @@ function bodyPath(cx: number, top: number, len: number): string {
 
 function bowedGlyph(id: InstrumentId): SVGElement[] {
   const g: SVGElement[] = [];
-  const len = id === 'violin' ? 20 : id === 'viola' ? 23 : 29.5;
+  const bass = id === 'bass';
+  // (the bass's body is the longest; its neck and head shorter for their size, to fit the tile)
+  const len = id === 'violin' ? 20 : id === 'viola' ? 23 : bass ? 30.5 : 29.5;
   const cx = 24;
-  const endpin = id === 'cello' ? 3 : 0;
+  const endpin = id === 'cello' ? 3 : bass ? 2.5 : 0;
   const top = 46.5 - len - endpin;
-  const neck = len * 0.36;
-  const head = len * 0.2;
+  const neck = len * (bass ? 0.29 : 0.36);
+  const head = len * (bass ? 0.15 : 0.2);
   const nut = top - neck;
   // body, purfling, f-holes
-  g.push(svg('path', { d: bodyPath(cx, top, len), class: 'g-body' }));
+  g.push(svg('path', { d: bodyPath(cx, top, len, bass ? BASS_OUTLINE : OUTLINE), class: 'g-body' }));
   const k = len / 24;
   for (const s of [-1, 1]) {
     const x = cx + s * 0.105 * len;
@@ -226,12 +250,22 @@ function bowedGlyph(id: InstrumentId): SVGElement[] {
     const t = (i - 1.5) / 1.5;
     g.push(svg('path', { d: `M${cx + t * 0.8 * k} ${nut} L${cx + t * 1.6 * k} ${top + 0.55 * len} L${cx + t * 1.2 * k} ${top + 0.64 * len}`, class: 'g-str' }));
   }
-  // pegbox with pegs, and the scroll
+  // pegbox with pegs (the bass: machine heads, a brass plate down each cheek and a key out to each
+  // side), and the scroll
   g.push(svg('path', { d: `M${cx - 1.1 * k} ${nut} L${cx - 0.9 * k} ${nut - head * 0.7} M${cx + 1.1 * k} ${nut} L${cx + 0.9 * k} ${nut - head * 0.7}`, class: 'g-thin' }));
-  for (let i = 0; i < 2; i++) {
-    const y = nut - head * (0.2 + 0.28 * i);
-    g.push(svg('path', { d: `M${cx - 2.6 * k} ${y} H${cx + 2.6 * k}`, class: 'g-thin' }));
-  }
+  if (bass) {
+    for (const sd of [-1, 1]) g.push(svg('path', { d: `M${cx + sd * 1.45 * k} ${nut - head * 0.08} V${nut - head * 0.66}`, class: 'g-steel' }));
+    for (let i = 0; i < 4; i++) {
+      const sd = i % 2 ? 1 : -1;
+      const y = nut - head * (0.14 + 0.15 * i);
+      g.push(svg('path', { d: `M${cx + sd * 1.45 * k} ${y} H${cx + sd * 2.9 * k}`, class: 'g-steel' }));
+      g.push(svg('circle', { cx: cx + sd * 3.3 * k, cy: y, r: 0.45 * k, class: 'g-key' }));
+    }
+  } else
+    for (let i = 0; i < 2; i++) {
+      const y = nut - head * (0.2 + 0.28 * i);
+      g.push(svg('path', { d: `M${cx - 2.6 * k} ${y} H${cx + 2.6 * k}`, class: 'g-thin' }));
+    }
   const sy = nut - head * 0.85;
   g.push(svg('path', { d: `M${cx + 0.2 * k} ${sy} a${1.4 * k} ${1.4 * k} 0 1 1 ${-0.1 * k} ${-0.01 * k} M${cx} ${sy} m${-0.5 * k} 0 a${0.6 * k} ${0.6 * k} 0 1 0 ${0.9 * k} 0`, class: 'g-thin' }));
   if (endpin) g.push(svg('path', { d: `M${cx} ${top + len} V${top + len + endpin}`, class: 'g-steel' }));
@@ -293,6 +327,180 @@ function fluteGlyph(): SVGElement[] {
   return g;
 }
 
+function oboeGlyph(): SVGElement[] {
+  // along the diagonal as the flute is, the reed at the top right, the bell at the bottom left: a dark
+  // conical body (grenadilla) widening to its bell, silver rings at the joints, keys down its front
+  const g: SVGElement[] = [];
+  const gr = svg('g', { transform: 'rotate(-45 24 24)' });
+  gr.appendChild(svg('path', { d: 'M46.8 23.55 L43.6 23.4 V24.6 L46.8 24.45 Z', class: 'g-bridge' })); // the reed's blades
+  gr.appendChild(svg('rect', { x: 40.6, y: 23.3, width: 3.2, height: 1.4, rx: 0.4, class: 'g-thin' })); // the staple's cork
+  gr.appendChild(svg('path', { d: 'M40.6 22.7 L9 21.8 C6.4 21.6 4.2 20.4 2.6 19.2 V28.8 C4.2 27.6 6.4 26.4 9 26.2 L40.6 25.3 Z', class: 'g-ebony' })); // body and bell
+  for (const x of [40.4, 25.5, 9.6]) gr.appendChild(svg('path', { d: `M${x} ${22.6 - (40.4 - x) * 0.028} V${25.4 + (40.4 - x) * 0.028}`, class: 'g-steel' })); // rings
+  for (let i = 0; i < 6; i++) {
+    const x = 36.5 - i * 4.4 - (i > 2 ? 1.4 : 0);
+    gr.appendChild(svg('circle', { cx: x, cy: 24, r: 0.95, class: 'g-key' }));
+  }
+  gr.appendChild(svg('path', { d: 'M12 21.3 H37.5', class: 'g-steel' })); // the key rods
+  g.push(gr);
+  return g;
+}
+
+function clarinetGlyph(): SVGElement[] {
+  // along the diagonal as the flute and the oboe are, the mouthpiece at the top right, the bell at the
+  // bottom left: a black mouthpiece with its reed and silver ligature, the barrel, a straight cylindrical
+  // body with rings at its joints and open holes down its front, and a bell flaring wide
+  const g: SVGElement[] = [];
+  const gr = svg('g', { transform: 'rotate(-45 24 24)' });
+  gr.appendChild(svg('path', { d: 'M47 23.3 L41.5 22.7 V25.3 L47 24.7 Z', class: 'g-ebony' })); // the mouthpiece's beak
+  gr.appendChild(svg('path', { d: 'M46.6 24.8 L40.4 25.5', class: 'g-bridge' })); // the reed under it
+  gr.appendChild(svg('rect', { x: 42.3, y: 22.4, width: 2.2, height: 3.2, rx: 0.4, class: 'g-thin' })); // the ligature
+  gr.appendChild(svg('path', { d: 'M41.5 22.6 L10.5 22.6 C7.6 22.6 4.6 20.6 2.4 18.6 V29.4 C4.6 27.4 7.6 25.4 10.5 25.4 L41.5 25.4 Z', class: 'g-ebony' })); // barrel, body, bell
+  for (const x of [41.4, 37.4, 24.2, 10.6]) gr.appendChild(svg('path', { d: `M${x} 22.5 V25.5`, class: 'g-steel' })); // the rings
+  for (let i = 0; i < 6; i++) {
+    const x = 34.4 - i * 3.9 - (i > 2 ? 1.6 : 0);
+    gr.appendChild(svg('circle', { cx: x, cy: 24, r: 0.9, class: 'g-key' }));
+  }
+  gr.appendChild(svg('path', { d: 'M12.5 22.3 H36', class: 'g-steel' })); // the key rods
+  g.push(gr);
+  return g;
+}
+
+function bassoonGlyph(): SVGElement[] {
+  // standing, tilted as it is held: the long joint and its bell (a pale ring at the top) on the right, the
+  // narrower wing joint beside it, both into the boot at the bottom; the bocal curving out of the wing's top
+  // to the reed; finger holes down the wing and the boot, the long joint's thumb keys
+  const g: SVGElement[] = [];
+  const gr = svg('g', { transform: 'rotate(14 24 24)' });
+  gr.appendChild(svg('path', { d: 'M27.4 5 H32.2 L31.9 37 H27.6 Z', class: 'g-body' })); // long joint and bell
+  gr.appendChild(svg('path', { d: 'M27.2 5 H32.4', class: 'g-bridge' })); // the bell's ring
+  gr.appendChild(svg('path', { d: 'M23 15.5 H26.6 L26.8 37 H22.9 Z', class: 'g-body' })); // wing joint
+  gr.appendChild(svg('path', { d: 'M22.4 36 H32.6 V42.4 C32.6 44 31.4 45 29.8 45 H25.2 C23.6 45 22.4 44 22.4 42.4 Z', class: 'g-body' })); // boot
+  for (const y of [15.6, 36]) gr.appendChild(svg('path', { d: `M22.8 ${y} H26.8`, class: 'g-steel' })); // rings
+  gr.appendChild(svg('path', { d: 'M27.4 36 H32.2', class: 'g-steel' }));
+  gr.appendChild(svg('path', { d: 'M24.6 15.5 V13.2 C24.6 9.6 22.4 7.8 17.6 8.6', class: 'g-steel' })); // the bocal
+  gr.appendChild(svg('path', { d: 'M17.8 7.9 L13.6 8.4 L13.8 9.6 L17.9 9.3 Z', class: 'g-bridge' })); // the reed
+  for (const y of [21, 24.5, 28]) gr.appendChild(svg('circle', { cx: 24.8, cy: y, r: 0.85, class: 'g-key' })); // left hand
+  for (const y of [38.4, 40.6, 42.8]) gr.appendChild(svg('circle', { cx: 26, cy: y, r: 0.8, class: 'g-key' })); // right hand
+  gr.appendChild(svg('path', { d: 'M30.6 20 V30.5', class: 'g-steel' })); // the thumb keys' rods
+  g.push(gr);
+  return g;
+}
+
+function hornGlyph(): SVGElement[] {
+  // from the player's right: the tube wound in a circle (two turns), the bell flaring out of it down to the
+  // right, the leadpipe from the mouthpiece (up left) into the coil, the three rotary valves and the thumb's
+  // valve as discs on the coil's top right
+  const g: SVGElement[] = [];
+  g.push(svg('circle', { cx: 20, cy: 24, r: 11 })); // the outer turn
+  g.push(svg('circle', { cx: 20, cy: 24, r: 8, class: 'g-thin' })); // the inner one
+  // the bell: out of the coil's bottom, widening to its rim down to the right
+  g.push(svg('path', { d: 'M24 34.3 C30 35.5 34 36.5 37.5 39.5 L44.5 33 C41.2 31.2 37.6 28.4 30.4 28.6' }));
+  g.push(svg('ellipse', { cx: 41, cy: 36.3, rx: 1.1, ry: 4.9, transform: 'rotate(-47 41 36.3)', class: 'g-thin' }));
+  // the leadpipe from the mouthpiece into the coil
+  g.push(svg('path', { d: 'M5.4 8.6 C9 11 11.4 13.2 13 15.8', class: 'g-thin' }));
+  g.push(svg('path', { d: 'M3.6 6.6 L6.4 7.6 L5.6 9.9 Z', class: 'g-fill' }));
+  // the valves: three rotors and the thumb's
+  for (const [x, y] of [[27.4, 15.4], [30.3, 18.6], [31.6, 22.6]]) g.push(svg('circle', { cx: x, cy: y, r: 1.6, class: 'g-key' }));
+  g.push(svg('circle', { cx: 23.6, cy: 13.6, r: 1.3, class: 'g-key' }));
+  return g;
+}
+
+function tromboneGlyph(): SVGElement[] {
+  // side on, as it is held (the bell up to the left over the player's shoulder, the slide out to the right):
+  // the mouthpiece, the slide's two parallel tubes joined by the crook (its stocking end) at the right, the
+  // bell section's two tubes back over it and the bell flaring wide at the left, the F valve's loop by it
+  const g: SVGElement[] = [];
+  // the slide: inner tubes from the mouthpiece and back, the outer slide's crook at the right
+  g.push(svg('path', { d: 'M17 26.4 H42.6 Q45.4 26.4 45.4 29.2 Q45.4 32 42.6 32 H17', class: 'g-thin' }));
+  g.push(svg('path', { d: 'M27.5 25.6 V32.8', class: 'g-steel' })); // the outer slide's stay
+  // the mouthpiece at the slide's top tube, the player's end
+  g.push(svg('path', { d: 'M17 25.5 L14.2 24.7 V28.1 L17 27.3 Z', class: 'g-fill' }));
+  // the bell section: from the slide's lower tube back round the gooseneck, the tuning slide's bow at the left
+  g.push(svg('path', { d: 'M22.5 26.4 V21.6 H33', class: 'g-thin' }));
+  g.push(svg('path', { d: 'M6.6 21.6 Q3.4 21.6 3.4 24.6 Q3.4 27.6 6.6 27.6 H13.6', class: 'g-thin' }));
+  // the bell: from over the slide, flaring to its rim at the left top
+  g.push(svg('path', { d: 'M33 21 H18.6 C14 21 10.4 18.6 7.4 13.4 M33 22.2 H18.6 C13.4 22.2 9.8 24.4 7.4 28.6' }));
+  g.push(svg('ellipse', { cx: 7.4, cy: 21, rx: 1.1, ry: 7.6, class: 'g-thin' }));
+  // the F valve's rotor and its loop, inside the bell section
+  g.push(svg('circle', { cx: 15.6, cy: 21.6, r: 1.5, class: 'g-key' }));
+  return g;
+}
+
+function tubaGlyph(): SVGElement[] {
+  // upright, as it rests on the player's lap, from its valve side: the bell wide at the top over its stack at
+  // the left, the body's long oval at its right, the four valves across its middle, the leadpipe across the
+  // front of the stack to the mouthpiece at the left (the bell and the mouthpiece are at the player's side:
+  // ui/tuba-plan.ts)
+  const g: SVGElement[] = [];
+  // the bell: its rim an ellipse at the top, flaring from the stack
+  g.push(svg('ellipse', { cx: 19, cy: 8.4, rx: 11.2, ry: 2.6 }));
+  g.push(svg('path', { d: 'M30.2 8.4 C26.4 11.6 23.8 15.4 23.4 21 V35.4 M7.8 8.4 C11.6 11.6 14.2 15.4 14.6 21 V35.4' }));
+  // the body: the outer branch down and round the bottom bow, up the right side
+  g.push(svg('path', { d: 'M14.6 35.4 C14.6 41.6 18 44.4 23 44.4 C28.6 44.4 32.4 41 32.4 35.4 V20.6 C32.4 17.6 30.6 16 28.4 16', class: 'g-thin' }));
+  g.push(svg('path', { d: 'M23.4 35.4 C23.4 37.6 24.6 39 26.4 39 C28.2 39 29.2 37.6 29.2 35.4 V24', class: 'g-thin' }));
+  // the leadpipe across the stack to the mouthpiece
+  g.push(svg('path', { d: 'M28.4 16 C22 15.4 13.4 16.4 9.4 20', class: 'g-thin' }));
+  g.push(svg('path', { d: 'M9.9 20.7 L7.2 23.2 L5.6 21.4 L8.6 19.4 Z', class: 'g-fill' }));
+  // the four valves across the body
+  for (const x of [19.2, 22.4, 25.6, 28.8]) g.push(svg('circle', { cx: x, cy: 28.4, r: 1.25, class: 'g-key' }));
+  return g;
+}
+
+function harpGlyph(): SVGElement[] {
+  // from the side, as it stands: the column at the left, the neck's curve from its head down to the
+  // soundbox's top, the soundbox slanting back to the base, the strings between the neck and the board
+  const g: SVGElement[] = [];
+  g.push(svg('path', { d: 'M12 6.5 V41.5' })); // the column
+  g.push(svg('path', { d: 'M12 8 C20 3.5 24 14.5 30.5 13.5 C34 13 36 9.5 38.5 7.5' })); // the neck
+  g.push(svg('path', { d: 'M38.5 7.5 C38.4 20 32 33 14.5 41.5' })); // the soundboard
+  g.push(svg('path', { d: 'M9 41.5 H17.5', class: 'g-fill' })); // the base
+  g.push(svg('circle', { cx: 12, cy: 6.4, r: 1.5, class: 'g-key' })); // the column's crown
+  const xs = [15.5, 18.8, 22, 25.2, 28.4, 31.6, 34.6];
+  const top = [8.4, 8.6, 11.2, 13.4, 14.2, 13.6, 11.6];
+  const bot = [40.6, 38.6, 36.2, 33.2, 29.6, 25.4, 20.6];
+  xs.forEach((x, i) => g.push(svg('path', { d: `M${x} ${top[i]} V${bot[i]}`, class: 'g-thin' })));
+  return g;
+}
+
+function glockGlyph(): SVGElement[] {
+  // from above, as its player sees it: two rows of bars tapering to the treble, the far row's in their twos
+  // and threes, and a mallet over them
+  const g: SVGElement[] = [];
+  const n = 9;
+  for (let i = 0; i < n; i++) {
+    const x = 5.5 + i * 4.1;
+    const h = 15 - i * 0.95;
+    g.push(svg('rect', { x: x - 1.5, y: 33 - h / 2, width: 3, height: h, rx: 0.7, class: 'g-thin' }));
+  }
+  for (const i of [0, 1, 3, 4, 5, 7]) {
+    const x = 7.55 + i * 4.1;
+    const h = 12.5 - i * 0.85;
+    g.push(svg('rect', { x: x - 1.5, y: 15.5 - h / 2, width: 3, height: h, rx: 0.7, class: 'g-ebony' }));
+  }
+  // a mallet: its shaft from the near right, its head over the far row
+  g.push(svg('path', { d: 'M45 44.5 L30.6 23.6', class: 'g-thin' }));
+  g.push(svg('circle', { cx: 29.8, cy: 22.4, r: 1.9, class: 'g-key' }));
+  return g;
+}
+
+function timpaniGlyph(): SVGElement[] {
+  // a pair of kettledrums from the front, a little above: each head an ellipse on its copper bowl, the
+  // larger on the left (the player's left: the low drum), the struts down to the pedal, a mallet over the
+  // smaller one
+  const g: SVGElement[] = [];
+  for (const [cx, rx, top, h] of [[15, 11, 19, 15], [35.5, 9, 22, 12]] as const) {
+    g.push(svg('ellipse', { cx, cy: top, rx, ry: rx * 0.3 }));
+    // the bowl: from the head's rim, rounding down to its bottom
+    g.push(svg('path', { d: `M${cx - rx} ${top} C${cx - rx} ${top + h * 0.75} ${cx - rx * 0.45} ${top + h} ${cx} ${top + h} C${cx + rx * 0.45} ${top + h} ${cx + rx} ${top + h * 0.75} ${cx + rx} ${top}`, class: 'g-thin' }));
+    // the legs to the floor
+    g.push(svg('path', { d: `M${cx - rx * 0.55} ${top + h * 0.8} L${cx - rx * 0.7} 44.5 M${cx + rx * 0.55} ${top + h * 0.8} L${cx + rx * 0.7} 44.5`, class: 'g-thin' }));
+  }
+  // a mallet: the stick from the right, its felt ball just over the smaller head
+  g.push(svg('path', { d: 'M46 4.5 L33.6 15.6', class: 'g-thin' }));
+  g.push(svg('circle', { cx: 32.6, cy: 16.6, r: 1.9, class: 'g-key' }));
+  return g;
+}
+
 function trumpetGlyph(): SVGElement[] {
   // side view: mouthpiece left, three valves, the slide loop below, the bell flaring right
   const g: SVGElement[] = [];
@@ -343,12 +551,12 @@ function voluteGlyph(): SVGElement[] {
 }
 
 export function glyph(id: InstrumentId | 'upright'): SVGElement {
-  const g = id === 'piano' ? pianoGlyph() : id === 'upright' ? uprightGlyph() : id === 'flute' ? fluteGlyph() : id === 'trumpet' ? trumpetGlyph() : id === 'volute' ? voluteGlyph() : bowedGlyph(id);
+  const g = id === 'piano' ? pianoGlyph() : id === 'upright' ? uprightGlyph() : id === 'flute' ? fluteGlyph() : id === 'oboe' ? oboeGlyph() : id === 'clarinet' ? clarinetGlyph() : id === 'bassoon' ? bassoonGlyph() : id === 'horn' ? hornGlyph() : id === 'trumpet' ? trumpetGlyph() : id === 'trombone' ? tromboneGlyph() : id === 'tuba' ? tubaGlyph() : id === 'harp' ? harpGlyph() : id === 'glockenspiel' ? glockGlyph() : id === 'timpani' ? timpaniGlyph() : id === 'volute' ? voluteGlyph() : bowedGlyph(id as 'violin');
   return svg('svg', { viewBox: '0 0 48 48', class: 'glyph', 'aria-hidden': 'true' }, ...g);
 }
 
 /** an orchestra voice's glyph (the grand is the piano's) */
-export const voiceGlyph = (v: 'grand' | 'upright' | 'violin' | 'viola' | 'cello' | 'flute' | 'trumpet' | 'volute'): SVGElement => glyph(v === 'grand' ? 'piano' : v);
+export const voiceGlyph = (v: 'grand' | 'upright' | 'violin' | 'viola' | 'cello' | 'bass' | 'harp' | 'flute' | 'oboe' | 'clarinet' | 'bassoon' | 'horn' | 'trumpet' | 'trombone' | 'tuba' | 'timpani' | 'glockenspiel' | 'volute'): SVGElement => glyph(v === 'grand' ? 'piano' : v);
 
 /** the ensemble: four players' chairs on an arc around the conductor's place */
 export function ensembleIcon(): SVGElement {
@@ -362,13 +570,4 @@ export function ensembleIcon(): SVGElement {
     g.push(svg('circle', { cx: x, cy: y, r: 1.9 }));
   g.push(svg('path', { d: 'M7.4 13.4 H10.6', 'stroke-width': 1.1 }));
   return svg('svg', { viewBox: '0 0 18 16', width: 18, height: 16, class: 'ens-icon', 'aria-hidden': 'true' }, ...g);
-}
-
-/** a page of music: the built-in pieces */
-export function scoreIcon(): SVGElement {
-  const g: SVGElement[] = [svg('path', { d: 'M2.5 1.5 H11.5 L14.5 4.5 V14.5 H2.5 Z', fill: 'none' })];
-  for (let i = 0; i < 4; i++) g.push(svg('path', { d: `M4.5 ${6 + i * 2} H12.5`, 'stroke-width': 0.8 }));
-  g.push(svg('circle', { cx: 7, cy: 11.6, r: 1.15 }));
-  g.push(svg('path', { d: 'M8.1 11.6 V6.4', 'stroke-width': 0.9 }));
-  return svg('svg', { viewBox: '0 0 17 16', width: 17, height: 16, class: 'score-icon', 'aria-hidden': 'true' }, ...g);
 }

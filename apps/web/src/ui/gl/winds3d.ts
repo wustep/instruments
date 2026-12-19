@@ -19,8 +19,8 @@
 // through the linkages: L1 closes the C♯ key, the B♭ key closes for the Briccialdi lever, L2 or R1, L3
 // takes the duplicate G♯ key down, R1, R2 or R3 close the F♯ key. Each key springs to its state (the
 // pad seats with a small bounce, an opening key overshoots off its stop) and they go back to rest a
-// moment after the flute stops sounding. The breath jet crosses the embouchure hole, and the bore's
-// standing wave glows faintly along the tube up to the first open hole.
+// moment after the flute stops sounding. The breath jet crosses the embouchure hole. The tube, the cups,
+// their pads and the tone holes are never lit or tinted: silver and pad skin, sounding or not.
 //
 // Trumpet: a B♭ trumpet laid out from `trumpet-side.jpg` at the Bach 180S37's published sizes
 // (docs/3d-reference.md): 480 mm from the receiver to the bell rim, an 11.66 mm bore in 12.7 mm
@@ -35,9 +35,9 @@
 // bell, a faint handled mottle on the casings), nickel silver, knurls as fine satin bands, the buttons'
 // pearl under polished bezels (trumpet-side.jpg, trumpet-valves.jpg).
 // Live: the pistons press for the engine's fingering ("valves 1+3 · partial 4"; 15.5 mm of travel,
-// a spring return with a tiny bounce off the felt). The pressed valves' slides join the glowing air
-// path, the lips buzz at the rim, the bore's standing wave glows faintly along the brass, and the rim
-// shimmers with the level.
+// a spring return with a tiny bounce off the felt). The breath goes into the mouthpiece (faint steel streams, as the flute's jet and the 2D stage's
+// winds are drawn; breathIn) pulsing with the lips' buzz. The tubing and the bell are never lit, sounding or not (only the
+// pressed pistons take a faint warm light).
 // Approximations: the flute's linkages are shown, not simulated (each key springs to the state the
 // mechanism gives it; a link's lost motion is not modelled), the thumb levers pivot on a steel along
 // the tube rather than on Briccialdi's cross axle, and the trill keys never open (the fingering chart
@@ -46,32 +46,30 @@
 import type { VisualFrame } from '@piano-model/engine';
 import { CC, CS, EB, GS, L1, L2, L3, R1, R2, R3, RH, TB, TBB, boreNote, fingersFor } from '../flute-fingering.ts';
 import { INK, VALVE_DOWN } from '../stage-draw.ts';
-import { type Batch, type Mat4, type Mesh, type RGBA, type Vec3, about, add, chain, cross, dot, ink, norm, rotX, rotZ, scale, sub, translate, xform } from './gl3d.ts';
+import { type Batch, type Mat4, type Mesh, type Vec3, about, add, chain, cross, dot, ink, norm, rotX, rotZ, scale, sub, translate, xform } from './gl3d.ts';
 import { M, MeshBuilder, box, cyl, ellipsoid, grid, variant, type Mat } from './mesh.ts';
 
 type P2 = [number, number];
 const TAU = Math.PI * 2;
 const C = {
-  verm: (a: number) => ink(INK.vermilion, a),
-  amber: (a: number) => ink(INK.amber, a),
-  steel: (a: number) => ink(INK.steel, a),
+  verm: (a: number) => ink(INK.sound, a),
+  amber: (a: number) => ink(INK.warm, a),
+  steel: (a: number) => ink(INK.cool, a),
 };
 
 // ---------------------------------------------------------------- materials
 const AG = M.silverKeys;
-/** the flute's tube: the bore's standing wave as a faint light (uv.x along the bore) */
-const AGG = variant(M.silverPolish, { kind: 2 });
+/** the flute's tube */
+const TUBE = M.silverPolish;
 const BORE = M.boreDark;
 const BR = M.brassLacquer;
-/** brass on the air path (uv.x from the mouthpiece to the bell) */
-const BRG = variant(M.brassLacquer, { kind: 2 });
 const NS = M.nickelSilver;
 /** the flute's pad skins, and its steels and needle springs (brushed stainless) */
 const PAD = M.padSkin;
 /** knurling (its fine ridges scatter: a satin band), the buttons' mother-of-pearl, the bell's
  *  burnished lacquer and the valve casings' handled lacquer */
 const KN = M.nickelKnurl;
-const BELLG = variant(M.brassBell, { kind: 2 });
+const BELLM = M.brassBell;
 const BRH = M.brassHandled;
 /** nickel-silver tube drawn and worn by the slides (satin) */
 const NSD = M.nickelDrawn;
@@ -793,16 +791,15 @@ function lipPlate(mb: MeshBuilder): void {
 
 export function buildFluteModel(): FluteModel {
   const mb = new MeshBuilder();
-  const uvx = (x: number) => (x - EMB) / (FL - EMB);
   // ---- the tube
   // crown: a domed cap and two beads
   lx(mb, fillet([[0, 0], [0.005, 0.0003], [0.0078, 0.0016], [0.009, 0.0034], [0.0093, 0.0046], [0.0096, 0.0052], [0.0096, 0.006], [0.0093, 0.0064], [0.0096, 0.0068], [0.0096, 0.0076], [0.0093, 0.008], [0.0093, 0.0112], [rHead(0.0124), 0.0124]], [0, 0.003, 0.003, 0.002, 0.0003, 0.0003, 0.0002, 0.0002, 0.0002, 0.0002, 0.0002, 0.0003, 0], 4), 48, AG);
-  // the head tube (no glow behind the cork), then from the lip plate on
+  // the head tube: behind the cork, then from the lip plate on
   {
     const xs = Array.from({ length: 6 }, (_, i) => lerp(0.0124, 0.047, i / 5));
-    lx(mb, xs.map((x) => [rHead(x), x] as P2), 56, M.silverPolish);
+    lx(mb, xs.map((x) => [rHead(x), x] as P2), 56, TUBE);
     const xg = Array.from({ length: 14 }, (_, i) => lerp(0.047, HEAD_END + 0.0004, i / 13));
-    lx(mb, xg.map((x) => [rHead(x), x] as P2), 56, AGG, (i) => uvx(xg[i]));
+    lx(mb, xg.map((x) => [rHead(x), x] as P2), 56, TUBE);
   }
   lipPlate(mb);
   // the body's socket with its two rings
@@ -811,10 +808,10 @@ export function buildFluteModel(): FluteModel {
     const prof: P2[] = [[rHead(HEAD_END - 0.0005), HEAD_END - 0.0005], ...ring(HEAD_END), [0.0103, 0.2286], ...ring(0.229), [RB + 0.0001, 0.2345], [RB, 0.235]];
     lx(mb, fillet(prof, 0.00025, 3), 56, AG);
   }
-  lx(mb, [[RB, 0.235], [RB, FOOT_J]], 64, AGG, (i) => uvx(i ? FOOT_J : 0.235));
+  lx(mb, [[RB, 0.235], [RB, FOOT_J]], 64, TUBE);
   // the foot's socket ring
   lx(mb, fillet([[RB, FOOT_J], [0.0106, FOOT_J + 0.0006], [0.0108, FOOT_J + 0.0016], [0.0108, FOOT_J + 0.0042], [0.0105, FOOT_J + 0.0047], [0.0108, FOOT_J + 0.0052], [0.0108, FOOT_J + 0.0094], [RB + 0.0001, FOOT_J + 0.0104], [RB, FOOT_J + 0.0108]], 0.0002, 3), 56, AG);
-  lx(mb, [[RB, FOOT_J + 0.0108], [RB, FL - 0.0045]], 64, AGG, (i) => uvx(i ? FL - 0.0045 : FOOT_J + 0.0108));
+  lx(mb, [[RB, FOOT_J + 0.0108], [RB, FL - 0.0045]], 64, TUBE);
   // the foot's end ring, the open end and the bore inside it
   lx(mb, fillet([[RB, FL - 0.0045], [0.0103, FL - 0.0038], [0.0104, FL - 0.0012], [0.01, FL], [0.0095, FL], [0.0095, FL - 0.006]], [0, 0.0002, 0.0004, 0.0003, 0.0002, 0], 3), 56, AG);
   lx(mb, [[0, FL - 0.006], [0.0095, FL - 0.006]], 40, BORE);
@@ -939,13 +936,11 @@ export function poseFlute(b: Batch, fm: FluteModel, fr: VisualFrame | null, pose
   pose.quiet[0] = blow > 0.015 ? 0 : pose.quiet[0] + dt;
   const midi = focus && pose.quiet[0] < 0.8 ? (focus.midi ?? boreNote(focus.lengthM)) : null;
   const fingers = midi === null ? 0 : fingersFor(midi);
-  // the closed cups pulse faintly with the breath vibrato, nothing more
-  const pulse = Math.min(0.06, 0.9 * vib * blow);
   fm.keys.forEach((k, i) => {
     // each key springs to the state the mechanism gives it: the pad seats with a small bounce, an
-    // opening key overshoots a little off its stop
+    // opening key overshoots a little off its stop. It is drawn as built, with no light on it
     const p = springTo(pose.cups, pose.cupV, i, k.open(fingers) ? 1 : 0, dt, 26, 0.62);
-    b.mesh(k.mesh, chain(T, about(k.rod, rotX(k.sign * k.maxAng * p))), focus && p < 0.5 && pulse > 0.004 ? ([1, 0.7, 0.42, pulse] as RGBA) : null);
+    b.mesh(k.mesh, chain(T, about(k.rod, rotX(k.sign * k.maxAng * p))));
   });
   fm.levers.forEach((l, j) => {
     const p = springTo(pose.cups, pose.cupV, fm.keys.length + j, l.pressed(fingers) ? 0 : 1, dt, 26, 0.62);
@@ -967,6 +962,33 @@ export function poseFlute(b: Batch, fm: FluteModel, fr: VisualFrame | null, pose
       b.line(jet, C.steel(0.1 + 0.28 * blow * (1 + 3 * vib)), 1.1);
     }
   }
+}
+
+/** The breath going into a brass mouthpiece, as the flute's jet above is drawn and as the 2D stage draws
+ *  every wind's (stage-draw breathStream: the same streams, in metres): three faint steel streams from the
+ *  player's lips converging on the aperture at the rim's middle, in dashes flowing in. `tip`: the rim's
+ *  middle; `out`: the axis out of the cup towards the player; `across`: a direction across it (unit, the
+ *  model's frame, posed by `T`); `s`: how strong (0 … 1: the level, pulsing with the lips' opening). */
+export function breathIn(b: Batch, T: Mat4, tip: Vec3, out: Vec3, across: Vec3, s: number, now: number): void {
+  if (!(s > 0.005)) return;
+  const col = C.steel(0.12 + 0.3 * Math.min(1, s));
+  // (stage-draw BRASS_BREATH: each stream's start, bend and end, [back from the tip, out from the axis])
+  const P = [[0.017, 0.0046], [0.007, 0.0026], [0.0012, 0.0006]];
+  const at = (j: number, u: number): Vec3 => {
+    const a = (1 - u) * (1 - u) * P[0][0] + 2 * u * (1 - u) * P[1][0] + u * u * P[2][0];
+    const w = j * ((1 - u) * (1 - u) * P[0][1] + 2 * u * (1 - u) * P[1][1] + u * u * P[2][1]);
+    return xform(T, [tip[0] + out[0] * a + across[0] * w, tip[1] + out[1] * a + across[1] * w, tip[2] + out[2] * a + across[2] * w]);
+  };
+  // dashes 3 mm long every 5.5 mm (three to a stream), flowing in at 30 mm/s
+  const N = 3;
+  const ph = ((now / 1000) * (0.03 / 0.0055)) % 1;
+  for (const j of [-1, 0, 1])
+    for (let k = -1; k < N; k++) {
+      const u0 = Math.max(0, (k + ph) / N);
+      const u1 = Math.min(1, (k + ph + 0.55) / N);
+      if (u1 - u0 < 0.02) continue;
+      b.line([at(j, u0), at(j, (u0 + u1) / 2), at(j, u1)], col, 1.1);
+    }
 }
 
 
@@ -1009,9 +1031,9 @@ export interface TrumpetModel {
   statics: Mesh[];
   /** each valve's slide: the fixed tubes, and the slide itself (the U and its outer tubes) that the
    *  player kicks out along `dir` on the notes that need it (the 1st and 3rd) */
-  slides: { plain: Mesh; glow: Mesh; sleeve: Mesh; sleeveGlow: Mesh; dir: Vec3 }[];
+  slides: { fixed: Mesh; sleeve: Mesh; dir: Vec3 }[];
   piston: Mesh;
-  /** the rolled rim (shimmers with the level) */
+  /** the rolled rim */
   rimBead: Mesh;
   valveX: number[];
   bounds: { c: Vec3; r: number };
@@ -1073,15 +1095,15 @@ export function buildTrumpetModel(): TrumpetModel {
     revolve(mb, fillet([[0.0054, -0.0004], [0.0074, 0.0], [0.0079, 0.0012], [0.0079, 0.0028], [0.0071, 0.0042], [0.0068, 0.0196], [0.0073, 0.0204], [0.0073, 0.0222], [0.0062, 0.0244]], [0, 0.0003, 0.0004, 0.0004, 0.0006, 0.0003, 0.0003, 0.0003, 0], 3), 32, BR);
     revolve(mb, [[0.0054, -0.0004], [0.0054, 0.006]], 24, BORE);
   });
-  pipe(mb, leadPath, (f) => lerp(0.0061, RT, Math.min(1, f * 1.4)), BRG, 26, uLead);
+  pipe(mb, leadPath, (f) => lerp(0.0061, RT, Math.min(1, f * 1.4)), BR, 26, uLead);
   // ---- the main tuning slide: fixed tubes, the slide (a little larger) with ferrules, the nickel
   // silver of the inner tubes where they show
-  pipe(mb, msPath, RT, BRG, 26, uMs);
+  pipe(mb, msPath, RT, BR, 26, uMs);
   {
     const fr = (p: Vec3) => (a: number) => cyl(mb, add(p, [a, 0, 0]), add(p, [a + 0.003, 0, 0]), RT + 0.0012, RT + 0.0012, 26, BR);
     const outerTop: Vec3[] = [[0.1035, MS_TOP, ZL], ...crook, [0.1015, MS_LOW, -0.002]];
     const a0 = (0.1035 - LEAD_END) / pl(msPath);
-    pipe(mb, outerTop, RT + 0.0007, BRG, 26, [uMs[0] + (uMs[1] - uMs[0]) * a0, uMs[0] + (uMs[1] - uMs[0]) * (1 - (0.1015 - VX[2] - 0.004) / pl(msPath))]);
+    pipe(mb, outerTop, RT + 0.0007, BR, 26, [uMs[0] + (uMs[1] - uMs[0]) * a0, uMs[0] + (uMs[1] - uMs[0]) * (1 - (0.1015 - VX[2] - 0.004) / pl(msPath))]);
     fr([0.1035, MS_TOP, ZL])(0);
     fr([0.1015, MS_LOW, -0.002])(0);
     cyl(mb, [LEAD_END - 0.0005, MS_TOP, ZL], [0.1035, MS_TOP, ZL], RT + 0.0002, RT + 0.0002, 26, NSD, false);
@@ -1150,8 +1172,8 @@ export function buildTrumpetModel(): TrumpetModel {
       mb.with(translate(0, y, 0), () => lx(mb, fillet([[0, x0], [0.0042, x0], [0.003, x0 + 0.0022], [0.0028, (x0 + x1) / 2], [0.003, x1 - 0.0022], [0.0042, x1], [0, x1]], [0, 0, 0.0008, 0.002, 0.0008, 0, 0], 3), 16, BR));
     }
   // ---- the bell section: tail, bow, bell pipe and flare (one piece), the rolled rim
-  pipe(mb, tailPath, (f) => lerp(RT, 0.0065, f), BRG, 26, uTail);
-  pipe(mb, bowPath, (f) => lerp(0.0065, 0.0068, f), BRG, 26, uBow);
+  pipe(mb, tailPath, (f) => lerp(RT, 0.0065, f), BR, 26, uTail);
+  pipe(mb, bowPath, (f) => lerp(0.0065, 0.0068, f), BR, 26, uBow);
   ferrule(mb, [BOW_C[0] + 0.001, -0.02, ZB], [1, 0, 0], 0.0065, 0.0072);
   ferrule(mb, [BELL0[0] + 0.0012, BELL0[1], ZB], [1, 0, 0], 0.0068, 0.0076);
   const bellR = pchip(BELL_D, BELL_R);
@@ -1166,7 +1188,7 @@ export function buildTrumpetModel(): TrumpetModel {
       prof.push([bellR(d), bellLen - d]);
       ss.push(bellLen - d);
     }
-    mb.with(Fb, () => revolve(mb, prof, 120, BELLG, (i) => lerp(uBell[0], uBell[1], ss[i] / bellLen)));
+    mb.with(Fb, () => revolve(mb, prof, 120, BELLM, (i) => lerp(uBell[0], uBell[1], ss[i] / bellLen)));
   }
   const rb = new MeshBuilder();
   rb.with(Fb, () => {
@@ -1203,8 +1225,7 @@ export function buildTrumpetModel(): TrumpetModel {
     ellipsoid(mb, [xb, y0 + RT - 0.0004, ZL - 0.0004], [0.0034, 0.0012, 0.0024], 14, BR);
   }
 
-  // ---- the valve slides: fixed tubes from the casing's ports (plain, and glowing when their valve
-  // sends the air through them), and the slide itself, which moves: its U and outer tubes with
+  // ---- the valve slides: fixed tubes from the casing's ports, and the slide itself, which moves: its U and outer tubes with
   // ferrules, sliding over nickel-silver inner tubes that show when it is kicked out
   interface Slide { fixed: Vec3[][]; inner: [Vec3, Vec3][]; sleeve: Vec3[]; ferrules: Vec3[]; ports: Vec3[]; dir: Vec3; onSleeve?: (s: MeshBuilder, m: Mat) => void; onFixed?: (s: MeshBuilder, m: Mat) => void }
   const slideDefs: Slide[] = [];
@@ -1283,23 +1304,22 @@ export function buildTrumpetModel(): TrumpetModel {
   }
   const slides = slideDefs.map((d, k) => {
     const u: [number, number] = [uV[0] + ((uV[1] - uV[0]) * k) / 3, uV[0] + ((uV[1] - uV[0]) * (k + 1)) / 3];
-    const fixedMesh = (glow: boolean) => {
+    const fixedMesh = () => {
       const s = new MeshBuilder();
-      const m = glow ? BRG : BR;
-      for (const f of d.fixed) pipe(s, f, RT, m, 24, u);
+      for (const f of d.fixed) pipe(s, f, RT, BR, 24, u);
       for (const [a, b] of d.inner) cyl(s, a, b, RT - 0.0001, RT - 0.0001, 24, NSD, false);
       for (const p of d.ports) cyl(s, p, add(p, [0, 0, -0.0035]), RT + 0.0011, RT + 0.0008, 24, BR);
       d.onFixed?.(s, BR);
       return s.build();
     };
-    const sleeveMesh = (glow: boolean) => {
+    const sleeveMesh = () => {
       const s = new MeshBuilder();
-      pipe(s, d.sleeve, RT + 0.0007, glow ? BRG : BR, 24, u);
+      pipe(s, d.sleeve, RT + 0.0007, BR, 24, u);
       for (const f of d.ferrules) cyl(s, add(f, [-0.0015, 0, 0]), add(f, [0.0015, 0, 0]), RT + 0.0012, RT + 0.0012, 24, BR);
       d.onSleeve?.(s, BR);
       return s.build();
     };
-    return { plain: fixedMesh(false), glow: fixedMesh(true), sleeve: sleeveMesh(false), sleeveGlow: sleeveMesh(true), dir: d.dir };
+    return { fixed: fixedMesh(), sleeve: sleeveMesh(), dir: d.dir };
   });
   // ports where the main slide and the bell tail enter the casings
   cyl(mb, [VX[2] + RC - 0.0004, MS_LOW, -0.002], [VX[2] + RC + 0.0032, MS_LOW, -0.002], RT + 0.0011, RT + 0.0008, 24, BR);
@@ -1349,22 +1369,18 @@ export function poseTrumpet(b: Batch, tm: TrumpetModel, fr: VisualFrame | null, 
     const p = springTo(pose.valves, pose.valveV, k, down[k] ? 1 : 0, dt, 22, 0.6);
     b.mesh(tm.piston, chain(T, translate(x, -STROKE * p, 0)), down[k] ? [1, 0.62, 0.34, 0.05] : null);
     const sl = tm.slides[k];
-    b.mesh(down[k] ? sl.glow : sl.plain, T);
+    b.mesh(sl.fixed, T);
     const q = springTo(pose.slide, pose.slideV, k, kick[k], dt, 6, 0.9) * SLIDE_TRAVEL[k];
-    b.mesh(down[k] ? sl.sleeveGlow : sl.sleeve, q ? chain(T, translate(sl.dir[0] * q, sl.dir[1] * q, sl.dir[2] * q)) : T);
+    b.mesh(sl.sleeve, q ? chain(T, translate(sl.dir[0] * q, sl.dir[1] * q, sl.dir[2] * q)) : T);
   });
-  // the rim: a faint shimmer with the level
-  b.mesh(tm.rimBead, T, lvl > 0.02 ? [1, 0.7, 0.4, 0.1 * lvl * (0.75 + 0.25 * Math.sin(now * 0.021))] : null);
-  // the lips at the rim: they buzz at the note (drawn slowed), opening with the level
-  const f = fr?.focus?.f1 ?? 0;
-  const gap = lvl > 0.02 ? 0.0012 + 0.0018 * lvl * (0.5 + 0.5 * Math.sin(now * 0.001 * Math.min(f, 18) * 6.283)) : 0.0005;
-  const up = norm(cross([0, 0, 1], tm.axis));
-  for (const sgn of [-1, 1]) {
-    const lip: Vec3[] = [];
-    for (let k = 0; k <= 10; k++) {
-      const z = -0.011 + (k / 10) * 0.022;
-      lip.push(xform(T, add(tm.lips, add(scale(up, sgn * (gap + 0.0032 * (1 - (z / 0.011) ** 2))), [0, 0, z]))));
-    }
-    b.line(lip, lvl > 0.02 ? C.verm(0.85) : C.amber(0.35), 2.6);
+  // the rim as it is, sounding or not: no light on it (the bells of the winds are never lit)
+  b.mesh(tm.rimBead, T);
+  // the breath into the mouthpiece while it sounds (breathIn), pulsing with the lips' buzz (drawn slowed, as
+  // on the 2D stage: a few times a second, a little quicker for higher notes)
+  if (lvl > 0.02) {
+    const f = fr?.focus?.f1 ?? 392;
+    const buzz = 0.5 - 0.5 * Math.cos(2 * Math.PI * 4.5 * Math.sqrt(Math.max(0.1, f / 392)) * (now / 1000));
+    const ax = norm(tm.axis);
+    breathIn(b, T, tm.lips, scale(ax, -1), norm(cross([0, 0, 1], ax)), Math.min(1, 0.35 + lvl) * (0.6 + 0.4 * buzz), now);
   }
 }

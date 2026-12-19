@@ -214,7 +214,7 @@ export function poseVolute(b: Batch, vm: VoluteModel, fr: VisualFrame | null, po
       pts.push([a[0] + (e[0] - a[0]) * u, STR_Y + sh[i] * amp, a[2] + (e[2] - a[2]) * u]);
     }
     b.wire(pts, s.wound ? COPPER : STEEL, d);
-    b.line(pts, ink(INK.vermilion, 0.75), 1.6);
+    b.line(pts, ink(INK.sound, 0.75), 1.6);
   }
   // ---- the sympathetic strings on the hub
   const halo = v?.halo;
@@ -225,6 +225,6 @@ export function poseVolute(b: Batch, vm: VoluteModel, fr: VisualFrame | null, po
     const pts: Vec3[] = [[h.a[0], VOLUTE_H + 0.006, h.a[1]], [h.b[0], VOLUTE_H + 0.006, h.b[1]]];
     b.wire(pts, STEEL, 0.0008);
     const lv = halo ? Math.min(1, Math.sqrt(halo[j] / href)) : 0;
-    if (lv > 0.03) b.line(pts, ink(INK.steel, 0.85 * lv), 1.2 + 2 * lv);
+    if (lv > 0.03) b.line(pts, ink(INK.cool, 0.85 * lv), 1.2 + 2 * lv);
   });
 }

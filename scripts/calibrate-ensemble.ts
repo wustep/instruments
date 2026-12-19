@@ -1,7 +1,8 @@
-// Strings and flute vs the Iowa MIS recordings: render each reference note with
-// the model (dry, same pitch and dynamic), analyse both with analyzeSustained(),
-// compare.
-//   npx tsx scripts/calibrate-ensemble.ts [--log "label"] [--only violin,flute] [--table]
+// The twelve bowed and blown instruments (violin, viola, cello, double bass, flute, oboe, clarinet, bassoon,
+// horn, trumpet, trombone, tuba) against the Iowa MIS recordings: render each reference note with the model
+// (dry, same pitch and dynamic, the model alone), analyse both with analyzeSustained(), compare.
+// docs/CALIBRATION.md says what each number is.
+//   npx tsx scripts/calibrate-ensemble.ts [--log "label"] [--only violin,flute] [--table] [--engine <core/index.ts>]
 // Writes apps/web/public/data/ensemble.json (measurements page) and, with --log,
 // appends the summary to docs/ensemble-rounds.json.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -185,11 +186,13 @@ export function summarise(pairs: Pair[], instrument: EnsInstrument) {
 }
 
 /** Like with like: where the player used no vibrato (none detected), neither does the model. */
-export const matchedParams = (r: { vibRate: number }, extra?: Record<string, unknown>) => (r.vibRate > 0 ? { ...extra } : { ...extra, vibrato: 0 });
+/** (and the model alone, `human` 0, where an instrument has a player of its own: what is fitted and judged
+ *  is the voicing; what the player adds is measured by itself, scripts/tuba-variation.ts) */
+export const matchedParams = (r: { vibRate: number }, extra?: Record<string, unknown>) => (r.vibRate > 0 ? { human: 0, ...extra } : { human: 0, ...extra, vibrato: 0 });
 
 export async function compareAll(opts: { only?: EnsInstrument[]; params?: Partial<Record<EnsInstrument, Record<string, unknown>>> } = {}) {
   const refs = (await referenceNotes()).filter((r) => !opts.only || opts.only.includes(r.instrument));
-  const models = await pool(refs.map((r) => ({ instrument: r.instrument, dyn: r.dyn, midi: r.midi, params: matchedParams(r, opts.params?.[r.instrument]) })));
+  const models = await pool(refs.map((r) => ({ instrument: r.instrument, dyn: r.dyn, midi: r.midi, params: matchedParams(r, { ...opts.params?.[r.instrument], ...(r.variant ? { size: r.variant } : {}) }) })));
   return refs.map((ref, i) => ({ ref, model: models[i] }));
 }
 
@@ -202,7 +205,7 @@ async function main(): Promise<void> {
   const only = oi >= 0 ? (args[oi + 1].split(',') as EnsInstrument[]) : undefined;
   const t0 = performance.now();
   const pairs = await compareAll({ only });
-  const insts = (['violin', 'viola', 'cello', 'flute', 'trumpet'] as EnsInstrument[]).filter((i) => !only || only.includes(i));
+  const insts = (['violin', 'viola', 'cello', 'bass', 'flute', 'oboe', 'clarinet', 'bassoon', 'horn', 'trombone', 'tuba', 'trumpet'] as EnsInstrument[]).filter((i) => !only || only.includes(i));
   const summary = Object.fromEntries(insts.map((i) => [i, summarise(pairs, i)]));
   const brief = Object.fromEntries(Object.entries(summary).map(([k, v]) => {
     const { ltas: _l, harm: _h, ...rest } = v;
@@ -216,13 +219,20 @@ async function main(): Promise<void> {
   }
   console.log(JSON.stringify(brief, null, 1));
   console.log(`(${((performance.now() - t0) / 1000).toFixed(1)} s)`);
+  // the round logged first, so that the page's data (which carries the rounds) has it
+  const li = args.indexOf('--log');
+  if (li >= 0) {
+    const log = existsSync(LOG) ? JSON.parse(readFileSync(LOG, 'utf8')) : [];
+    log.push({ label: args[li + 1], date: new Date().toISOString(), summary: brief });
+    writeFileSync(LOG, JSON.stringify(log, null, 1) + '\n');
+  }
   if (!only && !ENGINE) {
     const log = existsSync(LOG) ? JSON.parse(readFileSync(LOG, 'utf8')) : [];
     writeFileSync(
       OUT,
       JSON.stringify({
         generated: new Date().toISOString(),
-        reference: 'University of Iowa MIS (anechoic, KM 84 at ~5 ft): violin, viola (1996), cello (Stradivarius 1736, 2001), flute non-vibrato (2000); pp/mf/ff',
+        reference: 'University of Iowa MIS (anechoic, KM 84 at ~5 ft): violin, viola (1996), cello (Stradivarius 1736, 2001), double bass, flute non-vibrato (2000), oboe, B♭ clarinet, bassoon, horn (1997), B♭ trumpet non-vibrato, tenor and bass trombones (1997), tuba (1997); pp/mf/ff',
         velocities: DYN_VEL,
         thirdOct: THIRD_OCT,
         summary,
@@ -230,12 +240,6 @@ async function main(): Promise<void> {
       }),
     );
     console.log(`wrote ${OUT}`);
-  }
-  const li = args.indexOf('--log');
-  if (li >= 0) {
-    const log = existsSync(LOG) ? JSON.parse(readFileSync(LOG, 'utf8')) : [];
-    log.push({ label: args[li + 1], date: new Date().toISOString(), summary: brief });
-    writeFileSync(LOG, JSON.stringify(log, null, 1) + '\n');
   }
 }
 

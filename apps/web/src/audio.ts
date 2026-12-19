@@ -2,17 +2,26 @@
 // (Web MIDI with hot-plug, computer keyboard, on-screen keyboard).
 
 import { audibleTime, type ClockSource } from './clock.ts';
-import { createInstrument, INSTRUMENT_INFO, processorUrl, type DesignEntry, type InstrumentId, type Piano, type Stats, type KeySummary } from '@piano-model/engine';
-import designUrls from 'virtual:piano-designs';
+import { CC_DYNAMICS, CC_REST, createInstrument, foresees, INSTRUMENT_INFO, processorUrl, type DesignEntry, type InstrumentId, type Piano, type Stats, type KeySummary } from '@piano-model/engine';
+import designUrls, { byPreset as designsByPreset } from 'virtual:piano-designs';
 import { diag } from './diag.ts';
+import { modLines, modValue, PartLevels, volumeRef, type PartLevel } from './expression.ts';
+import type { FileEvent, MidiSong } from './midi-file.ts';
+import { FileKeys } from './file-keys.ts';
 
 // Fetch the start-up material as soon as the page loads, before anyone touches a
 // key: the piano's precomputed filter designs and the worklet script.
-const designFetch = new Map<number, Promise<DesignEntry[] | null>>();
-export const fetchDesigns = (fs: number): Promise<DesignEntry[] | null> => {
-  let p = designFetch.get(fs);
+// (The grand's at once; the upright's, shipped beside them, when it is the piano shown or the first
+// time it is asked for: its strings' filters used to be designed in the page then, a second of long
+// tasks on a computer and three to four on a phone before the pianos changed.)
+const designFetch = new Map<string, Promise<DesignEntry[] | null>>();
+/** the piano whose shipped designs a preset uses (the others are designed in the page) */
+const shippedFor = (preset: string): 'grand' | 'upright' | null => (preset === 'grand' || preset === 'upright' ? preset : null);
+export const fetchDesigns = (fs: number, preset: 'grand' | 'upright' = 'grand'): Promise<DesignEntry[] | null> => {
+  const id = `${preset}:${fs}`;
+  let p = designFetch.get(id);
   if (!p) {
-    const url = designUrls[fs];
+    const url = (preset === 'grand' ? designUrls : designsByPreset[preset])?.[fs];
     // bounded: a stalled or redirected request (e.g. an expired login on a protected
     // deployment) falls back to designing in the page instead of waiting forever
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -21,7 +30,7 @@ export const fetchDesigns = (fs: number): Promise<DesignEntry[] | null> => {
     p = url
       ? fetch(url, { signal: ac?.signal, credentials: 'same-origin' })
           .then((r) => {
-            diag(`filter designs ${fs} Hz: HTTP ${r.status}${r.redirected ? ' (redirected)' : ''}`, `${Math.round(performance.now() - tf)} ms, ${r.headers.get('content-type') ?? '?'}`);
+            diag(`filter designs ${preset === 'grand' ? '' : `(${preset}) `}${fs} Hz: HTTP ${r.status}${r.redirected ? ' (redirected)' : ''}`, `${Math.round(performance.now() - tf)} ms, ${r.headers.get('content-type') ?? '?'}`);
             return r.ok ? (r.json() as Promise<DesignEntry[]>) : (console.warn(`filter designs: HTTP ${r.status} for ${url}; designing them here instead`), null);
           })
           .catch((e) => {
@@ -33,9 +42,9 @@ export const fetchDesigns = (fs: number): Promise<DesignEntry[] | null> => {
       : (diag(`filter designs ${fs} Hz: none shipped for this rate`), Promise.resolve(null));
     // a failed fetch is not cached: the next start tries again
     void p.then((d) => {
-      if (!d) designFetch.delete(fs);
+      if (!d) designFetch.delete(id);
     });
-    designFetch.set(fs, p);
+    designFetch.set(id, p);
   }
   return p;
 };
@@ -109,9 +118,48 @@ export interface Route {
   pedal(kind: 'sustain' | 'soft' | 'sostenuto', v: number): void;
   control(cc: number, v: number): void;
   bend(semitones: number): void;
+  aftertouch(value: number): void;
+  silenceKeys(): void;
   setParams(p: Record<string, unknown>): void;
-  schedule(e: { t: number; kind: 'on' | 'off' | 'pedal'; line?: number; midi?: number; vel?: number; cc?: number; value?: number }, at: number): void;
+  schedule(e: FileEvent, at: number): void;
+  /** a file's note to come (it begins at context time `at` and lasts `dur` s), for the bows that will play it */
+  foresee(e: FileEvent & { kind: 'on' }, at: number, dur: number, dyn: number): void;
   stopFile(): void;
+}
+
+/** Aftertouch is in cents on a string, a fraction on a wind or brass
+ *  instrument, and controls the roll on struck percussion. */
+export function aftertouch(engine: Piano, value: number): void {
+  const family = INSTRUMENT_INFO[engine.instrument].family;
+  if (family === 'percussion' || family === 'mallet') engine.setParams({ roll: value });
+  else if (family === 'bowed') engine.setParams({ vibrato: 35 * value });
+  else if (family === 'brass') engine.setParams({ vibrato: 0.01 * value });
+  else if (family === 'wind') engine.setParams({ vibrato: 0.15 * value });
+  else if (family === 'reed') engine.setParams({ vibrato: 0.1 * value });
+}
+
+/** A file's dynamics to one engine at context time `at` (expression.ts): the volume and expression on
+ *  its output (a short glide: no zipper), and on a bowed or wind instrument the mod wheel and the
+ *  swell of a held note (CC_DYNAMICS); a piano, struck, takes only the gain. `prev` is what it has
+ *  (null: at rest). */
+export function sendLevel(engine: Piano, prev: PartLevel | null, next: PartLevel, at: number): void {
+  if (next.gain !== (prev?.gain ?? 1)) engine.output.gain.setTargetAtTime(next.gain, at, 0.02);
+  if (INSTRUMENT_INFO[engine.instrument]?.family === 'piano') return;
+  if (next.mod !== (prev?.mod ?? null)) engine.control(1, next.mod === null ? CC_REST : modValue(next.mod), at);
+  if (next.dyn !== (prev?.dyn ?? 0)) engine.control(CC_DYNAMICS, next.dyn, at);
+}
+
+/** An engine back at rest from a file's dynamics, now: unity gain, no swell, and the mod wheel as the
+ *  hand has it (`hand`; null: as if never moved). */
+export function restLevel(engine: Piano, sent: PartLevel | null, hand: number | null): void {
+  if (!sent) return;
+  const ctx = engine.context;
+  const g = engine.output.gain;
+  g.cancelScheduledValues(ctx.currentTime);
+  g.setTargetAtTime(1, ctx.currentTime, 0.02);
+  if (INSTRUMENT_INFO[engine.instrument]?.family === 'piano') return;
+  engine.control(CC_DYNAMICS, 0);
+  if (sent.mod !== null) engine.control(1, hand ?? CC_REST);
 }
 
 class AudioApp {
@@ -127,6 +175,10 @@ class AudioApp {
   readonly midiStatus = new Emitter<MidiStatus>();
   readonly keysChanged = new Emitter<KeySummary[]>();
   readonly instrumentChanged = new Emitter<InstrumentId>();
+  /** about to change (the file player pauses an instrument's own piece before the engine swaps) */
+  readonly instrumentChanging = new Emitter<InstrumentId>();
+  /** the piano's preset changed (as it is asked for: the engine follows) */
+  readonly presetChanged = new Emitter<string>();
   /** fires on every incoming MIDI message (for an activity light) */
   readonly midiActivity = new Emitter<void>();
   midi: MidiStatus = { supported: typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator, inputs: [] };
@@ -156,6 +208,12 @@ class AudioApp {
   private queue: ((p: Piano) => void)[] = [];
   /** orchestra mode: where notes go instead of the single instrument (null: to it) */
   route: Route | null = null;
+  /** the hand's last bow-pressure / breath controller (CC1, CC2 or CC11; the engines share one), for
+   *  giving it back when a file that moved the mod wheel stops */
+  handPressure: number | null = null;
+  /** a file's dynamics on the single instrument (expression.ts), and the file's lines */
+  private levels: PartLevels | null = null;
+  private levelLines: number[] = [];
 
   private send(fn: (p: Piano) => void): void {
     if (this.piano) fn(this.piano);
@@ -258,7 +316,9 @@ class AudioApp {
         diag('STALLED after 3 s', `context ${ctx.state}`);
         this.setStatus('stalled');
       }, 3000);
-      const designs = await fetchDesigns(ctx.sampleRate);
+      // (the designs of the piano it starts as: the upright's own on /piano/upright, where the grand's
+      // left the audio thread to design the upright's strings itself)
+      const designs = await fetchDesigns(ctx.sampleRate, (this.instrument === 'piano' && shippedFor(this.preset)) || 'grand');
       if (!live()) return;
       diag('filter designs', designs ? `${designs.length} shipped for ${ctx.sampleRate} Hz` : `none for ${ctx.sampleRate} Hz: designing in the page`);
       // the engine is returned as soon as its node exists; "started" is the context running and
@@ -269,6 +329,7 @@ class AudioApp {
         return;
       }
       this.piano = piano;
+      if (this.fileVolume !== 1) piano.setParams({ volume: this.fileVolume });
       diag('engine node up', `${Math.round(performance.now() - t0)} ms after start, context ${ctx.state}`);
       piano.ready.then(
         () => {
@@ -330,6 +391,8 @@ class AudioApp {
       const q = this.queue;
       this.queue = [];
       for (const fn of q) fn(piano);
+      // the other piano's designs, fetched while nothing waits on them (a change of piano then has them)
+      if (this.instrument === 'piano') window.setTimeout(() => live() && void fetchDesigns(ctx.sampleRate, this.preset === 'upright' ? 'grand' : 'upright'), 1500);
     })().catch((err: unknown) => {
       window.clearTimeout(watchdog);
       if (!live()) return;
@@ -367,7 +430,9 @@ class AudioApp {
     };
   }
 
-  noteOn(midi: number, velocity: number, source: NoteEvent['source']): void {
+  /** `gliss`: a key reached by a finger drawn across the keys (the harp: a string of a glissando, at the
+   *  pitch its pedal gives; engine core/harp.ts) */
+  noteOn(midi: number, velocity: number, source: NoteEvent['source'], gliss = false): void {
     if (midi < 21 || midi > 108) return;
     let set = this.down.get(midi);
     if (!set) {
@@ -379,7 +444,7 @@ class AudioApp {
     if (this.route) {
       if (!this.ctx) void this.start().catch(() => undefined);
       this.route.noteOn(midi, velocity);
-    } else this.send((p) => p.noteOn(midi, velocity));
+    } else this.send((p) => p.noteOn(midi, velocity, undefined, gliss && p.instrument === 'harp'));
     this.notes.emit({ midi, velocity, on: true, source });
   }
 
@@ -423,17 +488,26 @@ class AudioApp {
     else this.queue.push((p) => p.sostenuto(v));
   }
   control(cc: number, v: number): void {
+    if (cc === 1 || cc === 2 || cc === 11) this.handPressure = v;
     if (this.route) return this.route.control(cc, v);
     if (this.piano) this.piano.control(cc, v);
     else this.queue.push((p) => p.control(cc, v));
   }
   // ------------------------------------------------------------- file playback
   private fileTimers = new Set<number>();
+  /** the file's notes the single instrument was sent and not yet let go: each pitch, and the context
+   *  time its end is scheduled for (Infinity: not yet scheduled). stopFile lets go of those whose end
+   *  it has just forgotten: a note begun in the engine an instant ago is not yet on the keys (they
+   *  follow what is heard), and would sound on for ever on a bowed or blown instrument. */
+  private fileHeld = new Map<number, number>();
+  /** the file's notes as the single instrument's keys: a pitch the file holds twice at once is let go when
+   *  the last of them ends (file-keys.ts) */
+  private fileKeys = new FileKeys();
   /**
    * An event from a MIDI file, sample-accurate at AudioContext time `at`; the keys on
    * screen follow at (about) the same moment.
    */
-  scheduleFileEvent(e: { t: number; kind: 'on' | 'off' | 'pedal'; line?: number; midi?: number; vel?: number; cc?: number; value?: number }, at: number): void {
+  scheduleFileEvent(e: FileEvent, at: number): void {
     const p = this.piano;
     const ctx = this.ctx;
     if (!p || !ctx) return;
@@ -449,16 +523,28 @@ class AudioApp {
     };
     if (route) {
       route.schedule(e, at);
-      if (e.kind === 'on') later(() => this.markFile(e.midi!, e.vel!, true));
-      else if (e.kind === 'off') later(() => this.markFile(e.midi!, 0, false));
+      if (e.kind === 'on') later(() => this.markFile(e.midi, e.vel, true));
+      else if (e.kind === 'off') later(() => this.markFile(e.midi, 0, false));
       return;
     }
     if (e.kind === 'on') {
-      p.noteOn(e.midi!, e.vel!, at);
-      later(() => this.markFile(e.midi!, e.vel!, true));
+      this.fileKeys.on(e.midi);
+      p.noteOn(e.midi, e.vel, at);
+      this.fileHeld.set(e.midi, Infinity);
+      later(() => this.markFile(e.midi, e.vel, true));
     } else if (e.kind === 'off') {
-      p.noteOff(e.midi!, at);
-      later(() => this.markFile(e.midi!, 0, false));
+      // (another of the file's notes still holds this pitch: the key stays down)
+      if (!this.fileKeys.off(e.midi)) return;
+      p.noteOff(e.midi, at);
+      if (this.fileHeld.has(e.midi)) this.fileHeld.set(e.midi, at);
+      later(() => this.markFile(e.midi, 0, false));
+    } else if (e.kind === 'cc' || e.kind === 'dyn') {
+      // the file's dynamics, every line on the one instrument
+      const lv = this.levels;
+      if (!lv?.take(e)) return;
+      const prev = lv.sent;
+      const next = lv.next(this.levelLines);
+      if (next) sendLevel(p, prev, next, at);
     } else if (e.cc === 64) {
       p.sustain(e.value!, at);
       later(() => (this.sustainValue = e.value!));
@@ -470,6 +556,20 @@ class AudioApp {
       p.softPedal(e.value!, at);
       later(() => (this.softValue = e.value!));
     }
+  }
+  /**
+   * A file's note to come, said to the bowed, wind and brass instruments that will play it some seconds
+   * before it is scheduled (the player knows the whole file): it will begin at AudioContext time `at`
+   * and last `dur` seconds, its line's automatic dynamics over it `dyn` velocity steps on average. The
+   * bows are planned with it (engine bowed.ts foresee), the winds' tongue and breath (engine mono.ts: a
+   * short note is tongued to speak in time, a note joined to the last tongued ahead of it, a short rest
+   * held by the tongue); nothing sounds, and the note itself is still scheduled as ever
+   * (scheduleFileEvent).
+   */
+  foreseeFileEvent(e: FileEvent & { kind: 'on' }, at: number, dur: number, dyn: number): void {
+    if (this.route) return this.route.foresee(e, at, dur, dyn);
+    const p = this.piano;
+    if (p && this.ctx && foresees(p.instrument)) p.foresee(e.midi, e.vel, at, dur, dyn);
   }
   private markFile(midi: number, velocity: number, on: boolean): void {
     let set = this.down.get(midi);
@@ -483,11 +583,33 @@ class AudioApp {
     }
     this.notes.emit({ midi, velocity, on, source: 'file' });
   }
-  /** Stop a file: forget what is scheduled, lift its notes and pedals. */
+  /** the file whose dynamics the single instrument plays (expression.ts): its volume reference, the
+   *  lines whose mod wheel moves, its lines (null: none) */
+  fileSong(song: MidiSong | null): void {
+    this.restLevels();
+    this.levels = song ? new PartLevels(volumeRef(song), modLines(song)) : null;
+    this.levelLines = song ? song.lines.map((_, i) => i) : [];
+  }
+  /** the single instrument back at rest from a file's dynamics (they are taken up again from where
+   *  the file is when it plays on) */
+  private restLevels(): void {
+    const lv = this.levels;
+    if (!lv) return;
+    if (this.piano) restLevel(this.piano, lv.sent, this.handPressure);
+    this.levels = new PartLevels(...lv.args);
+  }
+
+  /** Stop a file: forget what is scheduled, lift its notes and pedals, its dynamics back at rest. */
   stopFile(): void {
     for (const id of this.fileTimers) window.clearTimeout(id);
     this.fileTimers.clear();
     this.piano?.clearScheduled();
+    // (the notes whose end was among what is forgotten)
+    const now = this.ctx?.currentTime ?? 0;
+    for (const [m, end] of this.fileHeld) if (end > now) this.piano?.noteOff(m);
+    this.fileHeld.clear();
+    this.fileKeys.clear();
+    this.restLevels();
     this.route?.stopFile();
     for (const [m, set] of [...this.down]) if (set.has('file')) {
       this.piano?.noteOff(m);
@@ -505,13 +627,29 @@ class AudioApp {
     else this.queue.push((p) => p.bend(semitones));
   }
 
+  /** the engine's last change of preset, done */
+  presetSettled: Promise<void> = Promise.resolve();
   async setPreset(id: string): Promise<void> {
+    const changed = id !== this.preset;
     this.preset = id;
-    if (this.piano) await this.piano.setPreset(id);
+    const piano = this.piano;
+    const shipped = shippedFor(id);
+    // the piano's shipped designs first (fetched, not designed in the page: a file's request, or
+    // nothing if it has come already), then the change; a later change overtakes one still waiting
+    this.presetSettled = !piano
+      ? Promise.resolve()
+      : (shipped && this.ctx ? fetchDesigns(this.ctx.sampleRate, shipped) : Promise.resolve(null)).then((d) => {
+          if (this.preset !== id || this.piano !== piano) return;
+          if (d) piano.addDesigns(d);
+          return piano.setPreset(id);
+        });
+    if (changed) this.presetChanged.emit(id);
+    await this.presetSettled;
   }
 
   async setInstrument(id: InstrumentId): Promise<void> {
     if (!INSTRUMENT_INFO[id]) return;
+    if (id !== this.instrument) this.instrumentChanging.emit(id);
     this.instrument = id;
     try {
       localStorage.setItem(STORE_KEY, id);
@@ -530,6 +668,15 @@ class AudioApp {
   setParams(p: Record<string, unknown>): void {
     this.piano?.setParams(p);
     this.route?.setParams(p);
+  }
+
+  /** an instrument's own piece's level (pieces.ts Demo `gain`): the single instrument's volume while
+   *  it is loaded, 1 otherwise */
+  private fileVolume = 1;
+  setFileVolume(v: number): void {
+    if (v === this.fileVolume) return;
+    this.fileVolume = v;
+    this.piano?.setParams({ volume: v });
   }
 
   // ------------------------------------------------------------- MIDI
@@ -571,11 +718,17 @@ class AudioApp {
     this.midiHeld.delete(id);
     if (!h) return;
     for (const m of h.notes) this.noteOff(m, 'midi');
-    if (h.touched) {
-      this.sustain(0);
-      this.soft(0);
-      this.sostenuto(0);
-      this.bend(0);
+    if (h.touched) this.resetMidiControllers();
+  }
+
+  private resetMidiControllers(): void {
+    this.sustain(0);
+    this.soft(0);
+    this.sostenuto(0);
+    this.bend(0);
+    if (this.handPressure !== null) {
+      this.control(1, CC_REST);
+      this.handPressure = null;
     }
   }
 
@@ -602,15 +755,27 @@ class AudioApp {
       else if (d1 === 67) this.soft(d2 / 127);
       else if (d1 === 66) this.sostenuto(d2 / 127);
       else if (d1 === 1 || d1 === 2 || d1 === 11) this.control(d1, d2 / 127);
-      else if (d1 === 123 || d1 === 120) this.piano?.allNotesOff();
+      else if (d1 === 121) this.resetMidiControllers();
+      else if (d1 === 123 || d1 === 120) {
+        // The solo engine is disconnected in Orchestra. Release this input's
+        // keys through their original routes, including octave moves and splits.
+        for (const m of held.notes) this.noteOff(m, 'midi');
+        held.notes.clear();
+        // All Notes Off behaves like lifting the keys. All Sound Off
+        // also damps notes already released under either holding pedal.
+        if (d1 === 120) {
+          this.sustain(0);
+          this.sostenuto(0);
+          if (this.route) this.route.silenceKeys();
+          else this.piano?.allNotesOff();
+        }
+      }
     } else if (st === 0xe0) {
       // 14-bit pitch bend, centre 8192
       this.bend((((d2 << 7) | d1) - 8192) / 8192 * this.bendRange);
     } else if (st === 0xd0) {
-      // channel aftertouch: vibrato depth (strings: cents, flute: breath modulation)
-      const v = d1 / 127;
-      if (this.instrument === 'flute') this.setParams({ vibrato: 0.15 * v });
-      else if (this.instrument !== 'piano') this.setParams({ vibrato: 35 * v });
+      if (this.route) this.route.aftertouch(d1 / 127);
+      else if (this.piano) aftertouch(this.piano, d1 / 127);
     }
   }
 }

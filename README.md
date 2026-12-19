@@ -1,251 +1,284 @@
-# instruments
+<p align="center">
+  <a href="https://instruments-wustep.vercel.app/piano?view=3d"><img src="apps/web/public/og/instruments-grand.jpg" alt="A 3D grand piano with its lid raised, lit by a single pool of light, beside the title Instruments." width="100%" /></a>
+</p>
 
-Five acoustic instruments, physically modelled and computed in real time in the
-browser: a **piano**, a **violin**, a **viola**, a **cello** and a **flute**.
-No samples are ever played as the sound. Every note is a simulation of felt
-hammers, bows and air jets driving strings and tubes, which in turn drive a
-soundboard or body.
+# Instruments
 
-There is also a **volute**, an instrument that does not exist: one key bows a
-string, blows a pipe and strikes a bar, all on one soundboard with twelve
-sympathetic strings (`packages/engine/src/core/volute.ts`; numbers in
-`artifacts/round3/volute/NOTES.md`).
+Sixteen acoustic instruments, and one that does not exist (the volute), each simulated as physics in real
+time in the browser. No samples are played. Every note comes from a model of hammers, bows, fingers, air
+jets, reeds, lips or mallets driving strings, tubes, membranes and bars.
 
-**Production URL (planned):** https://piano-model-wustep.vercel.app. `main` is
-linked to a Vercel production deployment, which is checked separately; this
-README does not claim it is live. `vercel.json` makes this a static build
-(`pnpm build` → `apps/web/dist`).
+**Play it:** [instruments-wustep.vercel.app](https://instruments-wustep.vercel.app).
+**Hear the orchestra:** [/symphony](https://instruments-wustep.vercel.app/symphony) (*Toward Morning*, thirteen
+seats), [/everything](https://instruments-wustep.vercel.app/everything) (*Everything So Far*, eleven),
+[/passiton](https://instruments-wustep.vercel.app/passiton) (*Pass It On*, all sixteen acoustic instruments on seventeen
+seats), [/tango](https://instruments-wustep.vercel.app/tango) (*After You*, a tango for twelve) or
+[/soundings](https://instruments-wustep.vercel.app/soundings) (*Soundings*, three movements for fourteen). Each opens
+with its piece loaded and silent. Press play.
+**Leave it playing:** [/seeds](https://instruments-wustep.vercel.app/seeds) (*Seeds*: ten players, each with a
+phrase and a loop of its own length, after Brian Eno's *Music for Airports*; it has no end and does not repeat).
 
-## What you can do
+## Instruments
 
-* **Play.** Use the computer keyboard (`A`…`'`, with `Z`/`X` for octave and `C`/`V`
-  for velocity), the on-screen keyboard (strike nearer the front of a key to play
-  louder) or a MIDI keyboard. MIDI devices can be plugged in while the page is
-  open.
-* **Controllers and pedals.**
-  * **Sustain (CC64)** is continuous, so half-pedalling works.
-  * **Una corda (CC67)** and **sostenuto (CC66)** apply to the piano.
-  * **Vibrato (CC1)** and **expression (CC11 / CC2)** apply to strings and flute.
-  * On the computer keyboard, hold `Space` for sustain and `Shift` for una corda.
-* **Instruments.** Choose one with the selector on the Play page. The piano has
-  four presets: concert grand, upright, honky-tonk and prepared.
-* **Ensemble.** The ensemble button (four dots on an arc) puts several instruments on
-  the stage, each its own engine; tap an instrument to add one. A chord played by hand
-  is dealt out by register, one note per instrument. Drop a MIDI file with several
-  parts and each part gets an instrument by its name, General MIDI program and range;
-  the row under the player shows each part's instrument (tap one to change or silence
-  it). The page icon beside it holds three public-domain pieces from the Mutopia
-  Project: Haydn's "Emperor" quartet (II), Brandenburg No. 5 (III) and Handel's
-  Réjouissance. Pieces and assignment: `apps/web/src/orchestra/`.
-* **Look inside.** See what each instrument is doing as it plays:
-  * the string displacement or bore pressure, live;
-  * the hammer's contact force with its felt hysteresis loop, or the bow's
-    stick–slip, or the flute's jet flow;
-  * soundboard or body modes;
-  * a spectrum with the predicted partials marked.
+Each has its own address:
 
-  Physical controls include:
-  * piano: hammer hardness, string stiffness, unison detune, soundboard damping,
-    string decay, lid and room;
-  * strings: bow position, bow force, vibrato and body damping;
-  * flute: breath pressure, lip-to-edge distance, noise and vibrato.
-* **Measurements.** The piano is compared with a recorded Steinway model B on
-  inharmonicity, stretch tuning, decay, spectra across dynamics, loudness and
-  spectral balance. You can listen side by side; the model is rendered live in
-  your browser. The violin, viola, cello and flute are compared with anechoic
-  recordings of real ones (harmonic profiles, long-term spectra, even
-  harmonics, noise, dynamics). A candid list of where it falls short is
-  included.
+| Family | Instruments |
+|---|---|
+| Keys, plucked and struck | [piano](https://instruments-wustep.vercel.app/piano) (grand, and [upright](https://instruments-wustep.vercel.app/piano/upright)), [harp](https://instruments-wustep.vercel.app/harp), [timpani](https://instruments-wustep.vercel.app/timpani), [glockenspiel](https://instruments-wustep.vercel.app/glockenspiel) |
+| Strings | [violin](https://instruments-wustep.vercel.app/violin), [viola](https://instruments-wustep.vercel.app/viola), [cello](https://instruments-wustep.vercel.app/cello), [double bass](https://instruments-wustep.vercel.app/bass) |
+| Woodwinds | [flute](https://instruments-wustep.vercel.app/flute), [oboe](https://instruments-wustep.vercel.app/oboe), [clarinet](https://instruments-wustep.vercel.app/clarinet), [bassoon](https://instruments-wustep.vercel.app/bassoon) |
+| Brass | [horn](https://instruments-wustep.vercel.app/horn), [trumpet](https://instruments-wustep.vercel.app/trumpet), [trombone](https://instruments-wustep.vercel.app/trombone) (alto, tenor and bass), [tuba](https://instruments-wustep.vercel.app/tuba) |
+| Invented | [volute](https://instruments-wustep.vercel.app/volute): one key bows a string, blows a pipe and strikes a bar, all on one soundboard with twelve sympathetic strings. An instrument that does not exist |
 
-## How it works, in plain words
+These aliases work too: `/grand`, `/upright`, `/double-bass`, `/contrabass`, `/french-horn`, `/kettledrums`
+and `/glock`. The list of instruments is `INSTRUMENT_IDS` in `packages/engine/src/core/instrument.ts`.
 
-* **Piano.**
-  * **Strings.** Each string is a pair of travelling waves in a delay line. Stiff
-    wire makes upper partials sharp, which is reproduced to within a fraction of a
-    cent by an all-pass filter chain designed per key. Losses come from a fitted
-    filter, and each string has a second, horizontally vibrating twin.
-  * **Hammer.** A felt hammer whose spring stiffens as it is squashed is solved
-    exactly each sample, so loud notes are brighter by physics rather than by
-    filtering.
-  * **Soundboard.** Two or three detuned strings per note, together with every
-    undamped string on the instrument, share one bridge on a modal soundboard. The
-    two-stage decay, beating and sympathetic resonance with the pedal down all
-    come from that coupling.
-  * **Dampers, pedals, noises.** Dampers press on gradually, so half-pedalling
-    works. The top keys have no dampers, as on a real grand. Key thump and damper
-    noise are small physical force pulses.
-* **Violin, viola, cello.**
-  * **Bowing.** The bow grips each string by friction (a stick–slip law) until it
-    slips. Once per period it catches again, and the classic Helmholtz motion
-    emerges without being programmed.
-  * **Bow changes.** There is one bow, with a length. Each detached note goes
-    the other way (down-bow, up-bow), and long notes change bow when the hair
-    runs out. At the turn the bow slows through zero and the stick–slip
-    re-forms in the opposite direction.
-  * **Body.** Fingers shorten the strings, with vibrato. All four strings stand on
-    one bridge over a modal body with each instrument's signature air and wood
-    resonances, so open strings ring sympathetically.
-* **Flute.**
-  * **Jet and tube.** A jet of breath is deflected by the sound in the tube. The
-    time a ripple takes to travel along the jet decides which resonance it feeds.
-  * **Overblowing.** Blowing harder makes the jet faster: the tone brightens,
-    pitch rises slightly, and eventually the tube overblows to its octave, which
-    is how the upper registers work.
-  * **Tone.** The jet is aimed slightly off the edge, so it splits unevenly and
-    makes even harmonics. Vortices shed at the edge limit the amplitude before
-    the jet saturates, and both openings radiate as monopoles: the sound is the
-    rate of change of their air flow.
-* **Where it runs.** Everything runs in an AudioWorklet written in TypeScript; no
-  WASM was needed, as measured below. The DSP core has no Web Audio dependency,
-  so the same code runs in Node for tests, calibration and offline rendering.
+## Pieces
 
-Details, design decisions and citations: [`docs/RESEARCH.md`](docs/RESEARCH.md).
-Calibration rounds with numbers: [`docs/CALIBRATION.md`](docs/CALIBRATION.md).
-CPU and latency: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
+Every bundled piece is public domain, apart from one Creative Commons file (see [License](#license)). The
+pieces menu loads a piece and seats the orchestra it needs:
 
-## Modelled vs approximated
+| Piece | Seats |
+|---|---|
+| Haydn, *Emperor* Quartet, Op. 76 No. 3, II | 4: two violins, viola, cello |
+| Bach, Brandenburg Concerto No. 5, BWV 1050, III | 6: flute, two violins, viola, cello, grand piano (for the harpsichord) |
+| Handel, *La Réjouissance*, from the Music for the Royal Fireworks, HWV 351 | 2: trumpet, grand piano (for the organ) |
+| Bach, Air from the Orchestral Suite No. 3, BWV 1068, for four trombones | 4: alto, two tenor and bass trombones |
+| Beethoven, Symphony No. 5, Op. 67, I | 18: two each of flutes, oboes, clarinets, bassoons, horns and trumpets, timpani, two violins, viola, cello, double bass |
+| Beethoven, Symphony No. 5, Op. 67, II | 18: the same |
+| Fable 5.2, *Toward Morning* ([/symphony](https://instruments-wustep.vercel.app/symphony)) | 13: flute, oboe, clarinet, bassoon, horn, trumpet, trombone, timpani, two violins, viola, cello, double bass |
+| Fable 5.2, *Everything So Far* ([/everything](https://instruments-wustep.vercel.app/everything)) | 11: flute, clarinet, horn, glockenspiel, harp, grand piano, two violins, viola, cello, double bass |
+| Fable 5.2, *Pass It On* ([/passiton](https://instruments-wustep.vercel.app/passiton)) | 17: all sixteen acoustic instruments, with two violins |
+| Fable 5.2, *After You* ([/tango](https://instruments-wustep.vercel.app/tango)) | 12: oboe, clarinet, bassoon, horn, trumpet, trombone, grand piano, two violins, viola, cello, double bass |
+| Fable 5.2, *Seeds* ([/seeds](https://instruments-wustep.vercel.app/seeds)), made as it plays | 10: flute, clarinet, horn, glockenspiel, harp, grand piano, violin, viola, cello, double bass |
+| GPT-6.3 Astra, *Soundings* ([/soundings](https://instruments-wustep.vercel.app/soundings)) | 14: flute, oboe, clarinet, bassoon, two horns, trumpet, trombone, timpani, two violins, viola, cello, double bass |
 
-| | modelled physically | approximated / not modelled |
-|---|---|---|
-| **Piano strings** | waveguides with per-key dispersion (stiffness), frequency-dependent loss, 1–3 detuned unisons, horizontal polarisation, stretch tuning from inharmonicity, preparations (point masses and dashpots) | longitudinal waves are a squared-force generator through two resonances, not a waveguide |
-| **Hammer** | nonlinear Hunt–Crossley felt (power law + hysteresis), implicit Newton solve, una corda shift | no key-travel delay, no shank flexibility |
-| **Soundboard** | ≈150-mode passive modal board at three bridge zones, coupled to every undamped string, giving sympathetic resonance | modes are plausible rather than measured; above ~3 kHz a smoothed path; the bass aftersound is still short |
-| **Dampers / pedals** | continuous damper contact with half-pedal, undamped top keys, sostenuto, pitched damper noise | key and action noises are short synthetic pulses |
-| **Bowed strings** | stick–slip friction with hysteresis, Helmholtz motion, bow position/force/speed (Schelleng), one shared bow with length, direction and automatic bow changes, stopped strings with vibrato, four strings on one bridge, modal body with A0/B1 modes, sympathetic open strings | no torsional waves, bow width or bridge dynamics; bodies are modal sketches whose radiation balance (bridge hill, HF path, low shelf), dynamics and HF string loss are **fitted to Iowa MIS recordings**, not measured |
-| **Flute** | jet-drive feedback with jet delay from blowing pressure, overblowing, Strouhal-limited jet, offset jet (even harmonics), vortex-shedding amplitude limit, monopole radiation, turbulence noise, open–open bore; voicing **fitted to Iowa MIS recordings** | no tone holes or bore taper; low-register H2 at mf/ff still ~10 dB short of a real flute; per-note tuning uses a measured voicing table |
-| **Listener** | close "microphones" from mode shapes | lid shelf, small FDN room, safety limiter (audio effects, not physics) |
+*Soundings* lasts 8:51. The horn opens *Cross Sea* in five. At 3:07 the cello stretches the call into
+*Below the Keel*. At 6:23 the first violins turn it into the dance that leads *Landfall*.
+The moving strings share a bow across groups of notes. The file sets the attack and release of
+each note and carries the swells from one note to the next with MIDI expression (CC11).
 
-## Realism, candidly
+When nothing is loaded, the play button plays the instrument's own short piece:
 
-* **Piano.** Against a Steinway B recording (round 2, `docs/CALIBRATION.md`):
-  * stretch tuning is within ≈ 4 ¢ RMS and inharmonicity within ≈ 17 % RMS;
-  * prompt decay is within ×0.90–1.14 of the recording in every register, and the aftersound within ×0.95–1.11 above B1;
-  * the spectral balance is within ≈ 4.6 dB per third-octave band;
-  * loudness is within ≈ 5–8 dB per note;
-  * the pp→ff brightening is within 0.4 dB per partial (median).
+* **piano:** Chopin, Prelude in C minor, Op. 28 No. 20
+* **violin:** *Greensleeves to a Ground*, from Playford's *The Division Violin*
+* **viola:** Bach, Cello Suite No. 1, BWV 1007, Menuet I (an octave up, as violists play it)
+* **cello:** Bach, Cello Suite No. 1, Prélude
+* **double bass:** Bach, Cello Suite No. 1, Menuet II
+* **harp:** Bach, Cello Suite No. 1, Prélude (an octave above the cello)
+* **flute:** Bach, Partita in A minor, BWV 1013, Bourrée anglaise
+* **oboe:** Bach, Brandenburg Concerto No. 1, BWV 1046, Adagio (the oboe's line)
+* **clarinet:** Mozart, Clarinet Quintet, K. 581, Larghetto (the clarinet's line)
+* **bassoon:** Mozart, Bassoon Concerto, K. 191, Andante ma adagio (the bassoon's line)
+* **horn:** Beethoven, Horn Sonata, Op. 17, Allegro moderato (the horn's line)
+* **trumpet:** Handel, *La Réjouissance* (the trumpet's line)
+* **trombone:** Bach, Air (the alto's line, on the tenor)
+* **tuba:** Bach, Air (the bass trombone's line, an octave down)
+* **timpani:** Mozart, Requiem, K. 626, Dies irae (the timpani's line)
+* **glockenspiel:** Bach, Bourrée anglaise (a twelfth above the flute)
+* **volute:** Haydn, String Quartet Op. 76 No. 3, Poco adagio: the hymn, its four parts on the one instrument
 
-  The biggest remaining audible gap: the lowest octave's aftersound is about
-  two-thirds as long as the recording's.
+In an orchestra with nothing loaded, the play button plays the bundled piece that best fits the seats. Each
+piece's file, source, credit and sha256 are listed in `apps/web/src/orchestra/pieces.ts`, and on the Notes
+page.
 
-  It sounds like a convincing grand: closer than classic synthesis, short of a
-  high-end commercial modelled piano.
-* **Strings.** Against anechoic Iowa MIS recordings (333 notes with the flute;
-  round-1 → round-2 numbers in `docs/CALIBRATION.md`):
-  * third-octave spectral error: violin 17.5 → 14.6 dB, viola 14.2 → 11.0 dB,
-    cello 20.8 → 17.0 dB;
-  * the pp→ff level spread is now close to the recordings'.
+## Playing
 
-  They have genuine bowed attacks, bow changes, transients and
-  pressure/position response, and play louder the way players do: closer to
-  the bridge. The biggest gaps:
-  * above about 4 kHz the modelled bodies still radiate far less than the real
-    instruments;
-  * the cello is a few dB noisier between harmonics than its recording.
-* **Flute.** Even harmonics, breath noise, dynamics and register balance are
-  fitted to the Iowa flute:
-  * the spectral error went from 8.2 to 4.5 dB;
-  * the even/odd balance error by register went from −26 / −16 / −4 dB to
-    −9 / −3 / −3 dB.
+* **Three views** of every instrument: the filled 2D drawing, a vector-line 2D style (after Chimera; see
+  [Credits](#credits)) and a WebGL2 3D stage (drag to turn, pinch or scroll to zoom). Without WebGL2 there
+  is no 3D button.
+* **Four themes**, chosen with the four dots at the end of the top bar and remembered on the device:
+  Night Bench (the look the app was built in), Evening Hall, Day Studio and Night Gallery. Each is a whole
+  look: its type and chrome, its 2D drawing and vector lines, and its own room and lights in 3D.
+* **On-screen keys.** On a phone or tablet, slide the strip above the keys to move along them. Dragging
+  across the keys plays a glissando.
+* **Computer keyboard.** `A S D F G H J K L ; '` are the white keys from C, and `W E T Y U O P` are the
+  black keys. `Z`/`X` (or `-`/`=`) move an octave and `C`/`V` change velocity. `Space` is the sustain pedal,
+  `Shift` the soft pedal and `B` the middle pedal (sostenuto on a grand, the muffler on an upright). `I`
+  hides the 3D piano's case.
+* **MIDI keyboard** (Web MIDI, hot-plugged). CC64 is sustain (continuous, so half-pedalling works), CC66
+  sostenuto and CC67 una corda. CC1, CC2 and CC11 set bow pressure or breath. Pitch bend has a ±2 semitone
+  range. Channel aftertouch controls vibrato depth, or makes the timpani and the glockenspiel roll.
+* **MIDI files.** Drop a `.mid` anywhere, or open one from the player (on a phone, open is the only way in).
+  A single-part file plays on the instrument shown. A file with several parts puts an orchestra on the
+  stage. Files without their own dynamics are phrased automatically. A file typed at one tempo is played
+  in a player's time: each phrase broad at its ends and moving in its middle, a breath where the music
+  rests, short notes a little shorter, a ritardando at the end. A file typed with every line on the grid has
+  each line played slightly ahead of or behind the beat, as an ensemble plays. The hairpin button turns all
+  of it off; files with their own tempo map, like the four pieces written for this page, keep their own
+  time. The page icon beside the hairline turns the stage into the file's sheet music and back: the notes
+  sounding are lit and a hairline follows the place, a tap on a bar plays on from there, and an orchestra's
+  file is read a part at a time (a few players' also as a score).
+* **Each instrument's controls** are on the stage: hammer hardness and string stiffness on the piano, bow
+  position and force on the strings, breath and embouchure or lips on the winds and brass, pluck point on
+  the harp, mallets on the timpani and glockenspiel, and so on. Two rotary knobs set the piano's lid and the room. The 3D lid rests
+  shut, on its short stick or on its long one.
+* **Look inside.** A readout names every note sounding (one note with its frequency, a few by name with
+  their chord, more as a chord or a count). Beside it are the spectrum and a trace of the excitation (the
+  hammer's force, the bow, the jet, the reed, the lips, the mallet). On the piano, clicking a note's strings
+  opens that key's action close-up, replayed in slow motion.
+* **[Measurements](https://instruments-wustep.vercel.app/measurements)** sets each model beside its
+  reference recordings, with a few Steinway excerpts to compare by ear. **[Notes](https://instruments-wustep.vercel.app/notes)**
+  explains the physics and lists the sources.
 
-  The low register at mf/ff is still about 10 dB short of a real flute's
-  second harmonic, and notes speak a little slowly.
+## The Orchestra
 
-## Demos and screenshots (for handoff)
+[/orchestra](https://instruments-wustep.vercel.app/orchestra) puts several instruments on one stage, each
+running its own engine.
 
-All rendered by the models.
+* **Seats.** Pick up to eight instruments by hand (six on a phone). A piece or an address can seat more, as
+  far as the audio thread can carry them (Beethoven's Fifth seats eighteen), up to 24. Up to four players
+  sit on one arc. Five or more sit as an orchestra: strings in front with the first violins on the
+  audience's left, woodwinds behind, brass at the back, each row behind the strings on a higher riser.
+  Each part is heard from its seat.
+* **Routing.** Each line of a file goes to an instrument by its track name, then its General MIDI program,
+  then its place or range. A part named for its key ("Horn in F", "Clarinetto in A") and typed at written
+  pitch is moved to concert pitch. Tap a line to move it or to silence it. The routing grid can put one line
+  on several instruments, or several lines on one.
+* **Players.** Every instrument but the piano has a player in its engine, measured on the recorded
+  players, so no two notes are alike. The bows are planned ahead from the notes to come,
+  sharing quick notes and lifting off the string in rests. Each wind or brass part is one player who slurs,
+  tongues and breathes. The piano's player is the velocities and timing it is sent.
 
-**Round 2.** Captions, before/after pairs and measurements are in
-[`artifacts/round2/README.md`](artifacts/round2/README.md).
-* **Audio:** `artifacts/round2/audio/*.mp3` — piano tenor and treble notes,
-  piano chorale, violin long tones with bow changes, violin détaché, viola,
-  cello, flute low register and dynamics, and an ensemble chorale.
-* **Before/after:** `artifacts/round2/before/*.mp3` are the same scores
-  rendered by the round-1 engine.
-* **Screenshots:** `artifacts/round2/shots/*.png`.
+## Addresses
 
-**Round 1.** See [`artifacts/README.md`](artifacts/README.md).
+The address always describes the page, so it can be shared:
 
-* Audio, WAV (48 kHz/16-bit) plus MP3: `artifacts/audio/`
-  * piano: `piano-c-major-chord-pp.wav`, `piano-c-major-chord-ff.wav`,
-    `piano-a0-ff.wav`, `piano-sustain-pedal-passage.wav`,
-    `piano-half-pedal-una-corda.wav`, `piano-prepared.wav`
-  * strings: `violin-g-major-scale.wav`, `violin-long-e5-swell.wav`,
-    `violin-double-and-triple-stops.wav`, `viola-scale-and-chord.wav`,
-    `cello-c-major-arpeggio.wav`, `cello-g2-and-fifth.wav`
-  * flute: `flute-legato-melody.wav`, `flute-three-registers.wav`,
-    `flute-overblowing.wav`
-  * all five together: `ensemble-all-five.wav`
-* Screenshots: `artifacts/shots/`
-  * `play-piano.png`, `play-violin.png`
-  * `inside-piano.png`, `inside-violin.png`, `inside-cello.png`, `inside-flute.png`
-  * `measurements.png`, `measurements-full.png`
-  * `phone-play.png`, `phone-inside-violin.png`
+* `?view=2d|vector|3d` sets the view on any address.
+* The Orchestra writes its whole setup into the query, versioned: `/orchestra?v=1&seats=violin,violin,viola,cello&lines=…&keys=…&expr=on|off`.
+* A piece's own address (`/symphony`, `/everything`, `/passiton`, `/tango`, `/seeds`, `/soundings`) stays in the bar until the
+  orchestra is rearranged. After that the address becomes the Orchestra's.
+* *Seeds* is grown from a word, and its address carries it: `/seeds?seed=kelumo` is the same music for
+  everyone. `/seeds` alone takes a new one; so does the seedling button in the player.
+* For filming, `keys=0` hides the keys and `ui=0` shows the stage alone (a 2D piano keeps its keys; `keys=1` keeps them on any one instrument).
+* `?debug` shows the start-up log.
+* Any other path gets a 404 page that links every instrument, the Orchestra, the six pieces and the two
+  pages.
 
-## Run, test, render
+## How it works
+
+* **Models, by family** (`packages/engine/src/core`: one module per family, with its fitted voicing in a
+  `*.json` beside it):
+  * **piano:** waveguide strings, stiff and detuned in their unisons, struck by nonlinear felt hammers,
+    with dampers and three pedals, all coupled through one bridge to a modal soundboard. Grand and upright
+    are the same model at different measures.
+  * **bowed strings:** stick–slip friction (McIntyre, Schumacher & Woodhouse), from which Helmholtz motion
+    emerges rather than being imposed. Four waveguide strings meet on one bridge over a modal body.
+  * **harp:** 47 strings as their partials, each swinging in two planes, seven pedals that set the scale,
+    and a finger that plucks.
+  * **flute:** an air jet driving a waveguide bore, so blowing harder overblows to the next register.
+  * **oboe, clarinet, bassoon:** a reed's valve flow solved each sample against a conical bore (oboe,
+    bassoon) or a cylindrical one (clarinet).
+  * **brass:** lips as a mass–spring valve on a bore that the valves or the slide lengthen. The horn and
+    the tuba share a conical bore whose wave steepens when played loud. The trombone is built from its own
+    measures, with a cup mouthpiece and a Bessel bell.
+  * **timpani:** four air-loaded membranes, their modes struck by a felt mallet.
+  * **glockenspiel:** thirty steel bars, each with its pitch and five families of partials regressed from
+    recordings, struck by two mallets.
+  * **volute** (invented): each key, C2–C6, bows a waveguide string on a rosined band, opens a flue pipe
+    and throws a mallet at an aluminium bar; all three end on one spruce hub with twelve sympathetic
+    strings. A weave turns it from strings to pipes, a swell sets how hard they are driven
+    (`packages/engine/src/core/volute.ts`; its numbers in `artifacts/round3/volute/NOTES.md`).
+
+  Each model is set against recordings: the University of Iowa MIS for fourteen of them, VSCO 2 CE for
+  the timpani and VCSL for the harp. (The volute has none to be set against: its numbers are its physics,
+  and `scripts/tune-volute.ts` tunes it.) A change is judged on notes held out of the fit (`scripts/judge.ts`:
+  better, worse or no clear change) and kept on a verdict of better; the few kept without one fix a fault
+  the judge cannot see, and say so (the harp's voicing is one: the judge cannot tell it from the hand-set
+  one). The players (`human`) are measured on the same recordings. At `human` 0 each engine is bit for
+  bit the model that is fitted and judged. [`docs/CALIBRATION.md`](docs/CALIBRATION.md) is the guide: how
+  the judge works, each instrument's recordings, where each stands and what the method cannot tell. The
+  physics' citations are in the engine's comments, on the Notes page and, for the piano, the strings and
+  the flute, in [`docs/RESEARCH.md`](docs/RESEARCH.md).
+* **Engine.** The core has no Web Audio dependency, so the same TypeScript runs in an AudioWorklet
+  (`src/worklet`, which parses in Safari 14.1 and later) and in Node for tests, calibration and offline
+  renders. Cores render their own blocks, so the host's block size never changes the sound. The page talks
+  to the engine through `src/api` (`createInstrument`, `createPiano`, `renderOffline`).
+* **Renderers** (`apps/web/src/ui`): a 2D drawer per instrument in `ui/`, the vector style in
+  `ui/vector/`, and the three.js 3D stage in `ui/gl/`, with a module per instrument and `fit3d.ts` framing
+  the stage on phones. All three draw the same telemetry from the worklet. Seating, routing and the bundled
+  pieces live in `apps/web/src/orchestra/`; the sheet music in `apps/web/src/sheet/` (the file's grid read
+  into bars and parts, then drawn with VexFlow, loaded the first time it is asked for).
+
+[`AGENTS.md`](AGENTS.md) is the full map, with the house rules (each with the check that enforces it) and
+the checklist for a new instrument.
+
+## Development
+
+Node with pnpm 10:
 
 ```sh
 pnpm install
-pnpm dev                      # http://localhost:5199
-pnpm build && pnpm preview    # static build in apps/web/dist (Vercel: vercel.json)
-
-pnpm test                     # 52 DSP/analysis unit tests (vitest), ~2.2 min
-pnpm e2e                      # builds, then 18 Playwright tests (desktop + phone) in installed Chrome
-pnpm bench                    # CPU per voice / instrument
-
-pnpm refs:fetch               # download Iowa reference notes into .cache/ (gitignored, ~650 MB)
-pnpm calibrate [--fit] [--decay-only]   # measure (and fit) the piano against them
-pnpm refs:ensemble            # download + segment Iowa violin/viola/cello/flute runs (.cache/iowa-ens, ~500 MB)
-pnpm calibrate:ensemble       # strings and flute vs those recordings [--engine <other checkout> for baselines]
-npx tsx scripts/fit-flute.ts  # fit the flute voicing; scripts/fit-strings.ts <violin|viola|cello> for the bodies
-npx tsx scripts/render-demos.ts   # re-render artifacts/audio (round 1)
-npx tsx scripts/render-round2.ts  # round-2 MP3 demos into artifacts/round2/audio
-node scripts/screenshots.mjs      # re-capture artifacts/shots (ROUND=2 → artifacts/round2/shots; needs `pnpm preview --port 4199`)
+pnpm dev          # Vite dev server, http://localhost:5199
+pnpm typecheck    # engine and web
+pnpm build        # apps/web/dist, then the Safari 14.1 worklet syntax check
+pnpm preview      # serve the build (port 4199)
+pnpm test         # Vitest unit tests
+pnpm e2e          # build, then Playwright (Chrome desktop and Pixel 7, a WebKit smoke test)
+pnpm bench        # the piano's CPU cost per voice
 ```
 
-## Using the engine elsewhere
+`artifacts/` holds about 520 MB of before/after audio and screenshots. Nothing builds from it. To skip it:
 
-`packages/engine` is a self-contained package:
-
-```ts
-import { createInstrument } from '@piano-model/engine';
-const inst = await createInstrument(audioContext, { instrument: 'piano', preset: 'grand' });
-inst.connect(audioContext.destination);
-inst.noteOn(60, 90); inst.sustain(0.5); inst.noteOff(60);
-await inst.setInstrument('cello');
-inst.control(11, 0.8);                       // expression
+```sh
+git clone --filter=blob:none --sparse https://github.com/wustep/instruments.git
+cd instruments && git sparse-checkout set --no-cone '/*' '!/artifacts/'
 ```
 
-* **Offline rendering.** In the browser use `renderOffline({ events, duration, instrument })`,
-  which goes through the real AudioWorklet. In Node use `renderInstrument` or
-  `renderCore` from `@piano-model/engine/core`.
-* **Bundling.** The worklet module is bundled via Vite's `?worker&url`. Other
-  bundlers can pass `processorUrl`.
-
-## Limits
-
-* **Reference data.** Calibration used every 4th key of one piano recorded at
-  three dynamics. Single-note decay comparisons are dominated by the recorded
-  instrument's own idiosyncrasies, so register medians are reported.
-* **Other instruments.** The strings and flute are compared with one player per
-  instrument (Iowa MIS, first-position notes only, pp/mf/ff), and only their
-  radiation, dynamics and flute voicing are fitted. Bodies and the flute bore
-  are not measured.
-* **Bow contact point.** The bow touches the string at a whole-sample tap, so
-  small changes of bow position can move a note's level by a dB or two.
-* **Phones.** On phones, the worklet sheds sympathetic strings and polyphony
-  under load.
-
-## Status
-
-Round 2 (`93b5649` … this commit) is pushed to `main`, which is linked to a
-Vercel production deployment. Whether that deployment is live is checked
-separately and is not claimed here.
+Calibration needs the reference recordings in `.cache/`, which are never committed. Fetch and measure them
+with `pnpm refs:fetch`, `pnpm calibrate`, `pnpm refs:ensemble`, `pnpm calibrate:ensemble`; judge a change
+with `npx tsx scripts/judge.ts --instrument <id> --before <old engine>`. The rest is in
+[`docs/CALIBRATION.md`](docs/CALIBRATION.md).
 
 ## Credits
 
-* **Reference recordings:** University of Iowa Musical Instrument Samples
-  (Steinway B, 2001; violin; viola, 1996; cello, 2001; flute, 2000), used for
-  analysis only. The six short labelled excerpts on the
-  measurements page are used under the MIS terms ("used for any projects,
-  without restrictions").
-* **Fonts:** Newsreader, IBM Plex Sans, IBM Plex Mono (SIL OFL), self-hosted.
+Built by [Stephen Wu](https://wustep.me) ([@wustep](https://x.com/wustep)) with Claude Opus 5.5 and
+Claude Fable 5.2, Anthropic's models, working in Claude Code.
+
+* **Reference recordings:** the [University of Iowa Musical Instrument
+  Samples](https://theremin.music.uiowa.edu/MIS.html): a Steinway model B, violin, viola, cello, double
+  bass, flute, oboe, B♭ clarinet, bassoon, horn, trumpet, tenor and bass trombones, tuba and orchestra
+  bells. They are used for analysis only and never played as an instrument. Six short Steinway excerpts
+  on the Measurements page are used under the MIS terms.
+* **Harp and timpani recordings:** the [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE)
+  by Versilian Studios, CC0, and, for the harp's two dynamics, their [Versilian Community Sample
+  Library](https://github.com/sgossner/VCSL), CC0. Analysis only.
+* **Pieces:** the [Mutopia Project](https://www.mutopiaproject.org)'s typesettings of Bach, Handel, Haydn,
+  Mozart, Beethoven, Chopin, and a ground from Playford's *The Division Violin*. The files are bundled
+  byte for byte, but for five that came with no dynamics (the Haydn, the Brandenburg finale, La
+  Réjouissance, the Air, the Fifth's first movement): those have their scores' dynamics written into them
+  as velocities and expression, from the marks in `scripts/score-dynamics/marks`. What a player would
+  change (which lines play, a transposition, a tempo) is set beside them in `pieces.ts`. *Toward Morning*,
+  *Everything So Far*, *Pass It On* and *After You* were written for these instruments by Fable 5.2 (2026).
+  *Soundings* was written for the orchestra by GPT-6.3 Astra (OpenAI), 2026.
+  *Seeds* has no file: it is a set of rules (`apps/web/src/orchestra/seeds.ts`), after Brian Eno's *Music for
+  Airports* (1978) and his talk "Generative Music" (1996), Steve Reich's "Music as a Gradual Process" (1968)
+  and Terry Riley's *In C* (1964).
+* **3D:** [three.js](https://threejs.org) (MIT).
+* **Sheet music:** [VexFlow](https://www.vexflow.com) (MIT), with the Bravura music font (SIL OFL).
+* **The vector view** is after [Chimera](https://github.com/jamesondh/chimera-vocal-synth), Jameson
+  Hodge's vocal synth. Its screens were the inspiration; none of its code is used. The vector type is
+  AVHershey Simplex by Stewart C. Russell, from A. V. Hershey's vector fonts (US Naval Weapons
+  Laboratory, 1967).
+* **Fonts:** Newsreader, IBM Plex Sans and IBM Plex Mono (SIL OFL), self-hosted.
+* **The physics** is other people's, cited where it is used: in `docs/RESEARCH.md`, in the comments in
+  `packages/engine/src/core`, and in the Sources on the Notes page.
+
+## License
+
+The code is under the [MIT License](LICENSE). Bundled third-party files keep their own terms:
+
+* **Pieces** (`apps/web/public/pieces/*.mid`): Mutopia Project files, public domain, except
+  `bach-bwv1046-adagio-oboe.mid` (typeset by Ben Stewart, Mutopia-2008/10/29-1577), which is under Creative
+  Commons Attribution 3.0.
+* **Toward Morning** (`apps/web/public/pieces/fable-toward-morning.mid`), **Everything So Far**
+  (`apps/web/public/pieces/fable-everything-so-far.mid`), **Pass It On**
+  (`apps/web/public/pieces/fable-pass-it-on.mid`) and **After You**
+  (`apps/web/public/pieces/fable-after-you.mid`), this project's own pieces, are dedicated to the public
+  domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); so is whatever **Seeds** plays
+  (it has no file: the music is made in the page).
+* **Soundings** (`apps/web/public/pieces/astra-soundings.mid`), by GPT-6.3 Astra (OpenAI), 2026, is
+  dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+* **Reference excerpts** (`apps/web/public/ref/*.mp3`): University of Iowa MIS; see
+  `apps/web/public/ref/LICENSE.txt`.
+* **Fonts:** AVHershey Simplex (CC0 / WTFPL); Newsreader and IBM Plex (SIL OFL).

@@ -4,6 +4,16 @@
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm build",
   "outputDirectory": "apps/web/dist",
+  "rewrites": [
+    {
+      "source": "/(piano|violin|viola|cello|bass|harp|flute|oboe|clarinet|bassoon|horn|french-horn|trumpet|trombone|tuba|timpani|kettledrums|glockenspiel|glock|volute|double-bass|contrabass|grand|upright|orchestra|ensemble|symphony|everything|passiton|tango|seeds|soundings|measurements|notes)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/(piano|violin|viola|cello|bass|harp|flute|oboe|clarinet|bassoon|horn|french-horn|trumpet|trombone|tuba|timpani|kettledrums|glockenspiel|glock|volute|double-bass|contrabass|grand|upright|orchestra|ensemble|symphony|everything|passiton|tango|seeds|soundings|measurements|notes)/(.*)",
+      "destination": "/index.html"
+    }
+  ],
   "headers": [
     {
       "source": "/assets/(.*)",

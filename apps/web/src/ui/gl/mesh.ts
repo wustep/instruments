@@ -3,7 +3,7 @@
 // the materials. Everything is built once per instrument; units are metres.
 import { type Mat4, type Mesh, type Vec3, add, cross, norm, scale, sub, xdir, xform } from './gl3d.ts';
 
-/** a surface: sRGB colour, roughness, metalness, and a kind (0 plain, 1 modal plate, 2 tube glow,
+/** a surface: sRGB colour, roughness, metalness, and a kind (0 plain, 1 modal plate,
  *  3 floor). The renderer turns each into a physically based material (`mats3.ts`, by `name`);
  *  `paint` gives a surface its own painted maps (a violin's plates: varnish, purfling, f-holes). */
 export interface Mat {
@@ -17,6 +17,8 @@ export interface Mat {
   paint?: PaintSpec;
   /** use `col` instead of the family's own colour */
   tint?: boolean;
+  /** scale the family's solid texture (1 = as the family has it) */
+  texScale?: number;
 }
 /** maps painted on a canvas over a plate's local (x, z) rectangle: colour (+ alpha cut-outs) and an
  *  auxiliary map (r: figure/flame for the angle-dependent sheen, g: distance from the edge) */
@@ -72,10 +74,8 @@ export const M = {
   nickel: { col: hex('#d6d6d2'), rough: 0.14, metal: 1 },
   copper: { col: hex('#c78a5c'), rough: 0.3, metal: 1 },
   brass: { col: hex('#d7b065'), rough: 0.17, metal: 1 },
-  brassGlow: { col: hex('#d7b065'), rough: 0.17, metal: 1, kind: 2 },
   brassDull: { col: hex('#b8975a'), rough: 0.35, metal: 1 },
   silver: { col: hex('#dcdcdc'), rough: 0.1, metal: 1 },
-  silverGlow: { col: hex('#dcdcdc'), rough: 0.1, metal: 1, kind: 2 },
   pad: { col: hex('#e8dcc0'), rough: 0.8, metal: 0 },
   pearl: { col: hex('#efe9df'), rough: 0.18, metal: 0 },
   castAction: { col: hex('#8c8a86'), rough: 0.45, metal: 0.8 },
@@ -136,6 +136,9 @@ export const M = {
   rimVeneer: { col: hex('#3a1a0c'), rough: 0.3, metal: 0 },
   damperHead: { col: hex('#1a1614'), rough: 0.4, metal: 0 },
   pinNickel: { col: hex('#e6e6e3'), rough: 0.45, metal: 1 },
+  // a key's lead weights; the action's steel wires (damper wires, backcheck wires)
+  lead: { col: hex('#8d8e90'), rough: 0.6, metal: 0.55 },
+  wire: { col: hex('#8e9197'), rough: 0.42, metal: 1 },
   bridgeCap: { col: hex('#3a2a1c'), rough: 0.5, metal: 0.15 },
   // the flute's pads: white skin over felt (winds3d.ts)
   padSkin: { col: hex('#f1eee6'), rough: 0.7, metal: 0 },
@@ -146,6 +149,39 @@ export const M = {
   brassBell: { col: hex('#ecc36c'), rough: 0.16, metal: 1 },
   brassHandled: { col: hex('#e9c06a'), rough: 0.22, metal: 1 },
   nickelDrawn: { col: hex('#d0cfc9'), rough: 0.3, metal: 1 },
+  // the oboe (oboe3d.ts): grenadilla (African blackwood), polished and oiled, its grain along the tube
+  // (as turned: `grenadilla` for parts lathed about their own y, `grenadillaX` for parts built along
+  // the model's x); the reed's cane (the bark's gloss, and the scraped tip, paler and matte) and its
+  // nylon thread
+  grenadilla: { col: hex('#1e1612'), rough: 0.34, metal: 0 },
+  grenadillaX: { col: hex('#1e1612'), rough: 0.34, metal: 0 },
+  cane: { col: hex('#d2ad62'), rough: 0.4, metal: 0 },
+  caneScraped: { col: hex('#e8d09a'), rough: 0.62, metal: 0 },
+  reedThread: { col: hex('#2d5e3e'), rough: 0.55, metal: 0 },
+  // the clarinet (clarinet3d.ts): the mouthpiece's hard rubber (ebonite), black with a satin polish
+  ebonite: { col: hex('#0c0b0b'), rough: 0.3, metal: 0 },
+  // the bassoon (bassoon3d.ts): flamed maple under a red-brown varnish (Heckel's, Fox's, Yamaha's
+  // bodies), its figure across the joints; the bell's pale bead ring
+  bassoonMaple: { col: hex('#6a2210'), rough: 0.3, metal: 0 },
+  bellBead: { col: hex('#e9e2d0'), rough: 0.3, metal: 0 },
+  // the horn (horn3d.ts): lacquered yellow brass, handled (uv.y: how much hands touch it there)
+  hornBrass: { col: hex('#e9c06a'), rough: 0.18, metal: 1 },
+  // the trombone (trombone3d.ts): the inner slides, nickel silver under a hard chrome (Bach, Conn, Yamaha)
+  slideChrome: { col: hex('#dededa'), rough: 0.08, metal: 1 },
+  // the timpani (timpani3d.ts): hammered copper kettles under a clear lacquer, the Mylar heads (a milky,
+  // satin film), chrome counterhoops and rods, the frames' black stove enamel, the pedals' ribbed rubber
+  copperHammered: { col: hex('#c47a4c'), rough: 0.26, metal: 1 },
+  mylar: { col: hex('#ebe5d6'), rough: 0.42, metal: 0 },
+  chrome: { col: hex('#e6e7ea'), rough: 0.07, metal: 1 },
+  frameBlack: { col: hex('#141414'), rough: 0.4, metal: 0 },
+  rubberGrip: { col: hex('#1a1a1a'), rough: 0.8, metal: 0 },
+  // an orchestra's risers in the rooms that are not a dark studio (a world's `riser`, scenes3d.ts). A
+  // daylight studio's: decks of pale birch ply on fascias painted the cyc's white. A gallery's, as its
+  // plinths: matt, the room's own cool dark (a little lighter on top)
+  stageDeck: { col: hex('#d4ccbc'), rough: 0.62, metal: 0 },
+  stagePaint: { col: hex('#e6e8ea'), rough: 0.88, metal: 0 },
+  plinthTop: { col: hex('#1c1d20'), rough: 0.72, metal: 0 },
+  plinthSide: { col: hex('#0e0f11'), rough: 0.82, metal: 0 },
 } satisfies Record<string, Mat>;
 for (const [k, m] of Object.entries(M)) (m as Mat).name = k;
 /** a variant of a shared material (same shading family, its own colour or maps) */

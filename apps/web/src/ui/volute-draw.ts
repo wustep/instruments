@@ -60,6 +60,9 @@ function hubShapes(st: VoluteState, modes: number): Float32Array[] {
   return out;
 }
 
+/** the plan's box with the margin voluteLayout leaves round it (m): the volute's seat in a 2D ensemble */
+export const voluteBox = (plan: VolutePlan = volutePlan()): { w: number; h: number } => ({ w: (plan.box.x1 - plan.box.x0) / 0.94, h: (plan.box.z1 - plan.box.z0) / 0.92 });
+
 /** the plan's place on a W×H stage: centred, as large as fits */
 export function voluteLayout(W: number, H: number, plan: VolutePlan = volutePlan()): { cx: number; cy: number; sc: number } {
   const b = plan.box;
@@ -84,7 +87,7 @@ export function drawVolute(ctx: CanvasRenderingContext2D, W: number, H: number, 
   const hair = Math.max(0.8, Math.min(1.2, sc / 260));
 
   // ---- the bars on their two rails
-  ctx.strokeStyle = rgba(INK.ivory, 0.16);
+  ctx.strokeStyle = rgba(INK.line, 0.16);
   ctx.lineWidth = hair;
   for (const rail of plan.rails) {
     ctx.beginPath();
@@ -117,7 +120,7 @@ export function drawVolute(ctx: CanvasRenderingContext2D, W: number, H: number, 
     if (lv > 0.02) {
       // the bar's first mode: it swings most at its middle and ends, not at all on the rails
       const g = ctx.createLinearGradient(0, 0, len * sc, 0);
-      for (const [u, a] of [[0, 0.55], [0.224, 0.04], [0.5, 1], [0.776, 0.04], [1, 0.55]] as const) g.addColorStop(u, rgba(INK.vermilion, 0.75 * lv * a));
+      for (const [u, a] of [[0, 0.55], [0.224, 0.04], [0.5, 1], [0.776, 0.04], [1, 0.55]] as const) g.addColorStop(u, rgba(INK.sound, 0.75 * lv * a));
       ctx.fillStyle = g;
       ctx.fill();
     }
@@ -133,13 +136,13 @@ export function drawVolute(ctx: CanvasRenderingContext2D, W: number, H: number, 
   ctx.closePath();
   ctx.fillStyle = 'rgb(46,32,21)';
   ctx.fill();
-  ctx.strokeStyle = rgba(INK.ivory, 0.42);
+  ctx.strokeStyle = rgba(INK.line, 0.42);
   ctx.lineWidth = hair;
   ctx.stroke();
   ctx.beginPath();
   ctx.moveTo(X(plan.column[0]), Y(plan.column[0]));
   ctx.lineTo(X(plan.column[1]), Y(plan.column[1]));
-  ctx.strokeStyle = rgba(INK.ivory, 0.42);
+  ctx.strokeStyle = rgba(INK.line, 0.42);
   ctx.lineWidth = plan.columnW * sc + 2 * hair;
   ctx.lineCap = 'butt';
   ctx.stroke();
@@ -167,11 +170,11 @@ export function drawVolute(ctx: CanvasRenderingContext2D, W: number, H: number, 
     ctx.fillStyle = 'rgb(18,15,11)';
     ctx.fill();
     if (lv > 0.02) {
-      ctx.fillStyle = rgba(INK.amber, 0.9 * lv);
+      ctx.fillStyle = rgba(INK.warm, 0.9 * lv);
       ctx.fill();
       ctx.beginPath();
       ctx.arc(x, y, r + 2 + 5 * lv, 0, 2 * Math.PI);
-      ctx.strokeStyle = rgba(INK.amber, 0.22 * lv);
+      ctx.strokeStyle = rgba(INK.warm, 0.22 * lv);
       ctx.lineWidth = 2 + 3 * lv;
       ctx.stroke();
       ctx.beginPath();
@@ -234,7 +237,7 @@ export function drawVolute(ctx: CanvasRenderingContext2D, W: number, H: number, 
   }
   ctx.beginPath();
   ctx.arc(hx, hy, hr, 0, 2 * Math.PI);
-  ctx.strokeStyle = rgba(INK.ivory, 0.5);
+  ctx.strokeStyle = rgba(INK.line, 0.5);
   ctx.lineWidth = hair;
   ctx.stroke();
   // the sympathetic strings: a star on the hub, cool when they ring
@@ -248,14 +251,14 @@ export function drawVolute(ctx: CanvasRenderingContext2D, W: number, H: number, 
       ctx.beginPath();
       ctx.moveTo(X(s.a), Y(s.a));
       ctx.lineTo(X(s.b), Y(s.b));
-      ctx.strokeStyle = rgba(INK.steel, 0.3 * lv);
+      ctx.strokeStyle = rgba(INK.cool, 0.3 * lv);
       ctx.lineWidth = 2 + 5 * lv;
       ctx.stroke();
     }
     ctx.beginPath();
     ctx.moveTo(X(s.a), Y(s.a));
     ctx.lineTo(X(s.b), Y(s.b));
-    ctx.strokeStyle = lv > 0.03 ? rgba(INK.steel, 0.45 + 0.55 * lv) : rgba(INK.ivory, 0.22);
+    ctx.strokeStyle = lv > 0.03 ? rgba(INK.cool, 0.45 + 0.55 * lv) : rgba(INK.line, 0.22);
     ctx.lineWidth = hair;
     ctx.stroke();
   });
@@ -267,7 +270,7 @@ export function drawVolute(ctx: CanvasRenderingContext2D, W: number, H: number, 
   ctx.stroke();
   ctx.beginPath();
   plan.strings.forEach((s, i) => (i ? ctx.lineTo(X(s.band), Y(s.band)) : ctx.moveTo(X(s.band), Y(s.band))));
-  ctx.strokeStyle = rgba(INK.amber, 0.25 + 0.5 * (1 - weave));
+  ctx.strokeStyle = rgba(INK.warm, 0.25 + 0.5 * (1 - weave));
   ctx.lineWidth = Math.max(1.2, 0.006 * sc);
   ctx.stroke();
 
@@ -285,7 +288,7 @@ export function drawVolute(ctx: CanvasRenderingContext2D, W: number, H: number, 
     ctx.beginPath();
     ctx.moveTo(x0, y0);
     ctx.lineTo(x1, y1);
-    ctx.strokeStyle = s.wound ? rgba(INK.copper, n?.string ? 0.3 : 0.55) : rgba(INK.ivory, n?.string ? 0.18 : 0.4);
+    ctx.strokeStyle = s.wound ? rgba(INK.copper, n?.string ? 0.3 : 0.55) : rgba(INK.line, n?.string ? 0.18 : 0.4);
     ctx.lineWidth = s.wound ? hair * 1.5 : hair;
     ctx.stroke();
     let env = st.env.get(s.midi);
@@ -320,7 +323,7 @@ export function drawVolute(ctx: CanvasRenderingContext2D, W: number, H: number, 
       ctx.lineTo(x0 + (x1 - x0) * u - nx * env[i] * amp, y0 + (y1 - y0) * u - ny * env[i] * amp);
     }
     ctx.closePath();
-    ctx.fillStyle = rgba(INK.vermilion, 0.2);
+    ctx.fillStyle = rgba(INK.sound, 0.2);
     ctx.fill();
     if (n?.string) {
       const sh = n.string;
@@ -332,7 +335,7 @@ export function drawVolute(ctx: CanvasRenderingContext2D, W: number, H: number, 
         if (i) ctx.lineTo(x, y);
         else ctx.moveTo(x, y);
       }
-      ctx.strokeStyle = rgba(INK.vermilion, 0.95);
+      ctx.strokeStyle = rgba(INK.sound, 0.95);
       ctx.lineWidth = 1.3;
       ctx.stroke();
     }
@@ -340,30 +343,30 @@ export function drawVolute(ctx: CanvasRenderingContext2D, W: number, H: number, 
     if (n?.held) {
       ctx.beginPath();
       ctx.arc(x1, y1, 2.2, 0, 2 * Math.PI);
-      ctx.fillStyle = rgba(INK.vermilion, 0.95);
+      ctx.fillStyle = rgba(INK.sound, 0.95);
       ctx.fill();
     }
   }
   // hitch pins
-  ctx.fillStyle = rgba(INK.ivory, 0.5);
+  ctx.fillStyle = rgba(INK.line, 0.5);
   for (const s of plan.strings) if (!live.get(s.midi)?.held) ctx.fillRect(X(s.b) - 0.8, Y(s.b) - 0.8, 1.6, 1.6);
 
   // ---- a hand on the stage: across turns from the strings to the pipes, up swells
   if (st.hand) {
     ctx.beginPath();
     ctx.arc(st.hand.x, st.hand.y, 11, 0, 2 * Math.PI);
-    ctx.strokeStyle = rgba(INK.ivory, 0.8);
+    ctx.strokeStyle = rgba(INK.line, 0.8);
     ctx.lineWidth = 1.2;
     ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(W * 0.06, st.hand.y);
     ctx.lineTo(st.hand.x - 15, st.hand.y);
-    ctx.strokeStyle = rgba(INK.vermilion, 0.2 + 0.6 * (1 - weave));
+    ctx.strokeStyle = rgba(INK.sound, 0.2 + 0.6 * (1 - weave));
     ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(st.hand.x + 15, st.hand.y);
     ctx.lineTo(W * 0.94, st.hand.y);
-    ctx.strokeStyle = rgba(INK.amber, 0.2 + 0.6 * weave);
+    ctx.strokeStyle = rgba(INK.warm, 0.2 + 0.6 * weave);
     ctx.stroke();
   }
   ctx.restore();

@@ -10,6 +10,12 @@ export type RGBA = [number, number, number, number];
 export type Mat4 = Float32Array;
 
 // ---------------------------------------------------------------- the lines' shaders (GLSL 3, raw)
+// Two ways to hide a line behind the scene's nearer surfaces. DEPTH_TEX: drawn over the finished
+// picture (the canvas has no depth of its own), each fragment compared with the scene's depth
+// texture. Without it: drawn into a target that still has the scene's depth attached (the lid's
+// mirror pass), by the depth buffer's own test. That pass must not sample the texture: reading a
+// texture that is attached to the framebuffer being drawn into is a feedback loop, and WebGL drops
+// the draw with GL_INVALID_OPERATION.
 export const LINE_VS = `precision highp float;
 in vec3 aPos; in vec3 aPrev; in vec3 aNext; in float aSide; in vec4 aColor; in float aWidth;
 uniform mat4 uVP; uniform vec2 uHalf; uniform float uProjY; uniform float uProjZ;
@@ -38,17 +44,26 @@ void main() {
   // in metres, not in depth-buffer units: a fixed NDC offset grows with the square of the distance
   // (9 cm at 3 m), which let the strings show through the hammers in front of them
   c.z += uProjZ * (0.002 + 0.0006 * c.w) / max(c.w, 1e-4);
+#ifndef DEPTH_TEX
+  // (the depth buffer's own test: the same 2e-6 of slack the texture test gives)
+  c.z -= 4e-6 * c.w;
+#endif
   gl_Position = c;
   vColor = vec4(aColor.rgb, aColor.a * cover);
   vSide = aSide;
 }`;
 export const LINE_FS = `precision highp float;
 in vec4 vColor; in float vSide; out vec4 o;
-uniform sampler2D tDepth; uniform vec2 uRes; uniform float uWire;
+uniform float uWire;
+#ifdef DEPTH_TEX
+uniform sampler2D tDepth; uniform vec2 uRes;
+#endif
 void main() {
+#ifdef DEPTH_TEX
   // hidden behind the scene's nearer surfaces
   float d = texture(tDepth, gl_FragCoord.xy / uRes).r;
   if (gl_FragCoord.z > d + 2e-6) discard;
+#endif
   if (uWire > 0.5) {
     // a metal wire: lit like a cylinder (darker at its silhouette, a bright specular stripe)
     float s = vSide;
@@ -104,6 +119,10 @@ export interface Mesh {
   loc?: Float32Array;
   /** can dissolve (a piano's case): drawn with a glow alpha of 2 + visibility (0..1), its shadow too */
   fade?: boolean;
+  /** a surface that moves (a timpani head): its positions and normals in `data` are rewritten by its
+   *  scene, and this count is raised each time; the renderer then uploads them again (positions and
+   *  normals only: the triangles and their materials stay) */
+  dyn?: number;
 }
 const ISTRIDE = 20;
 /** the glow that dissolves a `fade` mesh to visibility v (0..1): set [3] = 2 + v before each call */
@@ -167,6 +186,17 @@ export class LineSet {
   }
 }
 
+/** The room's light: a pool of light on the floor round the instrument, as large as the room (the
+ *  reverb: scenes3d `poolRadius`; the room's knob sets it). `R`: its radius (m), `Rmax`: its radius
+ *  in the largest room (m), `soft`: the half-width of its rim (m), `lift`: how much brighter it is
+ *  with the sound in the room (0 … ≈0.2: the output's level, the reverberation's tail included) */
+export interface Pool {
+  R: number;
+  Rmax: number;
+  soft: number;
+  lift: number;
+}
+
 /** what a scene draws into, each frame */
 /** a planar mirror in a batch (Batch.mirrors) */
 export interface Mirror {
@@ -186,11 +216,14 @@ export class Batch {
   private used: Mesh[] = [];
   /** shadow casters' bounds (centre, radius) and the floor */
   bounds: { c: Vec3; r: number } = { c: [0, 0, 0], r: 1 };
-  floor: { y: number; c: Vec3; r0: number; r1: number } | null = null;
+  floor: { y: number; c: Vec3; r0: number; r1: number; pool?: Pool | null } | null = null;
   /** a section: everything with side·(x − at) > 0 is cut away (a piano key's action, close up) */
   clip: { at: number; side: 1 | -1 } | null = null;
   /** a box the orbit camera may not enter (an instrument's case: its target is inside it) */
   keepOut: { lo: Vec3; hi: Vec3 } | null = null;
+  /** the scene's own direction for the light that casts its shadow, from the instrument (null: the
+   *  world's key: in a studio from the front left, above) */
+  key: Vec3 | null = null;
   /** planar mirrors (the underside of a grand's lid; an ensemble may have two grands): each its plan
    *  outline [x, z] at height y in the frame `m` (a model matrix), facing −y there; k scales the
    *  reflection (the case's dissolve); `body` is the mesh the mirror is the face of (left out of its
@@ -199,6 +232,14 @@ export class Batch {
   /** a transform applied to everything added while it is set (an ensemble places each instrument on
    *  its seat; null: the instrument's own frame is the world) */
   world: Mat4 | null = null;
+  /** framing (fit3d.ts). The stage sets `wantFit` on the frames it frames the scene from; on those a
+   *  scene names what it draws that the framing leaves out (`noFit`: a bow, wherever its stroke has
+   *  carried it) and what the framing counts though it is not drawn (`fitAlso`: the bow at rest, a
+   *  piano's case and lid while they are hidden), so an instrument is framed the same whenever it is
+   *  asked for */
+  wantFit = false;
+  noFit = new Set<Mesh>();
+  fitAlso: { mesh: Mesh; m: Mat4 | null }[] = [];
   /** vertex count (for the performance budget) */
   get vertices(): number {
     let n = this.glow.nv + this.inkL.nv + this.wireL.nv;
@@ -214,8 +255,12 @@ export class Batch {
     this.floor = null;
     this.clip = null;
     this.keepOut = null;
+    this.key = null;
     this.mirrors.length = 0;
     this.world = null;
+    this.wantFit = false;
+    if (this.noFit.size) this.noFit.clear();
+    this.fitAlso.length = 0;
   }
   /** a glowing polyline (additive) of `width` px; colour per point or one for all */
   line(pts: Vec3[], color: RGBA | RGBA[], width = 1.2): void {

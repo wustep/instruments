@@ -62,8 +62,16 @@ export interface Piano {
   readonly initMs: number;
   /** settles when the processor has built the instrument (see PianoOptions.waitReady) */
   readonly ready: Promise<void>;
-  noteOn(midi: number, velocity?: number, time?: number): void;
+  /** `gliss`: the harp only: the note is a string drawn across (a white key's, at the pitch its pedal gives; a
+   *  black key is no string), not a pitch that finds its string and moves a pedal for it (core/harp.ts) */
+  noteOn(midi: number, velocity?: number, time?: number, gliss?: boolean): void;
   noteOff(midi: number, time?: number): void;
+  /** bowed strings, winds and brass: a note that will begin at `time` (AudioContext seconds) and last
+   *  `dur` seconds, said ahead of its noteOn (4 s or more: BOW_LOOK) by a player that knows what is
+   *  coming, so the bow is planned like a player's who reads the part (`dyn`: the dynamics over the
+   *  note, CC_DYNAMICS steps on average), and a wind's tongue and breath (a short note tongued to speak
+   *  in time, a note joined to the last tongued ahead of it). The other instruments ignore it. */
+  foresee(midi: number, velocity: number, time: number, dur: number, dyn?: number): void;
   /** CC64, continuous 0..1 (half-pedalling supported) */
   sustain(value: number | boolean, time?: number): void;
   /** CC67 una corda, continuous 0..1 */
@@ -77,6 +85,9 @@ export interface Piano {
   clearScheduled(): void;
   setParams(p: Record<string, unknown>): void;
   setPreset(id: string): Promise<void>;
+  /** Filter designs made elsewhere (a shipped file: another piano's), handed to the worklet ahead of a
+   *  change that needs them, so that nothing is designed in the page (setPreset finds none missing). */
+  addDesigns(entries: DesignEntry[]): void;
   /** switch the instrument hosted by this node (silences it); resolves when ready */
   setInstrument(id: InstrumentId): Promise<void>;
   /** continuous controller (0..1): 1 / 2 / 11 = bow pressure (strings) or breath (flute) */
@@ -319,8 +330,9 @@ export async function createPiano(ctx: BaseAudioContext, opts: PianoOptions = {}
     get initMs() {
       return state.initMs;
     },
-    noteOn: (midi, velocity = 80, time) => ev({ type: 'noteOn', midi, velocity }, time),
+    noteOn: (midi, velocity = 80, time, gliss) => ev(gliss ? { type: 'noteOn', midi, velocity, gliss: true } : { type: 'noteOn', midi, velocity }, time),
     noteOff: (midi, time) => ev({ type: 'noteOff', midi }, time),
+    foresee: (midi, velocity, time, dur, dyn) => ev({ type: 'foresee', midi, velocity, dur, dyn }, time),
     sustain: (v, time) => ev({ type: 'sustain', value: val(v) }, time),
     softPedal: (v, time) => ev({ type: 'soft', value: val(v) }, time),
     sostenuto: (v, time) => ev({ type: 'sostenuto', value: val(v) }, time),
@@ -365,6 +377,12 @@ export async function createPiano(ctx: BaseAudioContext, opts: PianoOptions = {}
           send({ type: 'preset', preset: id });
         });
       }),
+    addDesigns: (entries) => {
+      const fresh = entries.filter((e) => !sent.has(e.key));
+      if (!fresh.length) return;
+      send({ type: 'designs', entries: fresh });
+      for (const e of fresh) sent.add(e.key);
+    },
     setMaxVoices: (n) => send({ type: 'maxVoices', value: n }),
     watchKey: (midi) => send({ type: 'watch', midi: midi ?? -1 }),
     onStats: (cb) => {
@@ -394,7 +412,8 @@ export async function createPiano(ctx: BaseAudioContext, opts: PianoOptions = {}
     connect: (dest) => output.connect(dest),
     disconnect: () => output.disconnect(),
     dispose: () => {
-      send({ type: 'panic' });
+      // (the processor is told: a node only disconnected is rendered for ever, process() keeping it alive)
+      send({ type: 'dispose' });
       node.port.onmessage = null;
       node.disconnect();
       output.disconnect();

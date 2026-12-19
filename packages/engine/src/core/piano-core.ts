@@ -26,7 +26,7 @@ import type { KeySummary } from '../api/messages.ts';
 import { BK_MAX, type DesignEntry, DispersionCache, type StrikeRecord, Voice } from './voice.ts';
 
 export type PianoEvent =
-  | { type: 'noteOn'; midi: number; velocity: number }
+  | { type: 'noteOn'; midi: number; velocity: number; /** the harp: a string of a glissando, not a pitch (harp.ts) */ gliss?: boolean }
   | { type: 'noteOff'; midi: number }
   | { type: 'sustain'; value: number }
   | { type: 'soft'; value: number }
@@ -34,7 +34,12 @@ export type PianoEvent =
   | { type: 'allNotesOff' }
   | { type: 'control'; cc: number; value: number }
   /** pitch bend in semitones (strings and flute; a struck piano string cannot bend) */
-  | { type: 'bend'; value: number };
+  | { type: 'bend'; value: number }
+  /** bowed strings, winds and brass: a note to come (a file playing), scheduled at the frame it will
+   *  begin: its strength, its length in seconds, and the file's dynamics over it (CC_DYNAMICS steps, on
+   *  average). Nothing sounds; the bow is planned with it (bowed.ts foresee), the tongue and the breath
+   *  (mono.ts) */
+  | { type: 'foresee'; midi: number; velocity: number; dur: number; dyn?: number };
 
 export interface CoreOptions {
   sampleRate: number;
@@ -128,6 +133,10 @@ const PLAYBACK_GAIN_DB = 6;
  *  burst over the sustain in the Iowa Steinway (24 notes A1-C#7 at mf and ff, half held out:
  *  mean error -0.7 dB held out). It was 0.6 while the HF path's allpass chain smeared it. */
 const KNOCK_TICK = 0.3;
+
+/** what a piano that has handed over (`handOver`) still takes: what lets its notes go */
+const RELEASES = new Set<PianoEvent['type']>(['noteOff', 'sustain', 'sostenuto', 'allNotesOff']);
+const letsGo = (ev: PianoEvent): boolean => RELEASES.has(ev.type) || (ev.type === 'noteOn' && ev.velocity <= 0);
 
 function smoothstep(a: number, b: number, x: number): number {
   const t = clamp((x - a) / (b - a), 0, 1);
@@ -258,7 +267,7 @@ export class PianoCore {
     this.eq.set(buildEq(eq, this.calTilt(), this.dry ? 1 : this.params.lid, this.fs));
     // high-frequency board path: gentle high-pass so the modal path owns the lows
     this.hfEq.set([biquadHighpass(this.cal.hfCross, 0.6, this.fs)]);
-    this.room.configure(this.params.room);
+    this.room.configure(this.params.room, this.params.seat);
     // calibration renders (dry) match the reference recording's level; live playback adds
     // make-up gain (the limiter catches loud chords)
     this.outGain = this.cal.outputGain * this.params.volume * (this.dry ? 1 : Math.pow(10, PLAYBACK_GAIN_DB / 20));
@@ -268,7 +277,8 @@ export class PianoCore {
     return this.cal.tilt;
   }
 
-  /** Change preset. Silences the instrument. */
+  /** Change preset. Silences the instrument. (Live, the worklet host changes piano without a silence:
+   *  another piano takes over, `handOver`.) */
   setPreset(id: string): void {
     const d = PRESETS[id];
     if (!d) return;
@@ -276,6 +286,30 @@ export class PianoCore {
     this.params = { ...this.params, ...d.defaults };
     this.allSoundOff();
     this.rebuild(true);
+  }
+
+  /** This piano's keys play nothing more (it has handed over to another: `handOver`): it keeps the
+   *  notes it has until their keys and the pedals let them go, and rings out. */
+  retired = false;
+
+  /**
+   * A change of piano without a silence. `next`, a piano just built, takes over from the sample now
+   * leaving process(): everything scheduled is its to play, with the pedals as they stand. This piano
+   * retires: it strikes nothing more, and of what was scheduled keeps what lets its notes go (the keys'
+   * releases, the pedals), so each note ends where it was written to and the piano rings out. The host
+   * renders both until this one has died away, giving each later event to both.
+   */
+  handOver(next: PianoCore): void {
+    next.frame = this.outputFrame;
+    next.queue = this.queue.slice();
+    this.queue = this.queue.filter((e) => letsGo(e.ev));
+    next.sustain = this.sustain;
+    next.soft = this.soft;
+    // (the middle pedal is each piano's own: a grand's sostenuto, an upright's muffler)
+    if (this.sostenutoPedal > 0) next.schedule({ type: 'sostenuto', value: this.sostenutoPedal }, next.frame);
+    next.watchMidi = this.watchMidi;
+    next.sympatheticAllowed = this.sympatheticAllowed;
+    this.retired = true;
   }
 
   setParams(p: Partial<PianoParams>): void {
@@ -297,6 +331,7 @@ export class PianoCore {
     }
     if (np.soundboardDamping !== old.soundboardDamping) this.board.setDamping(np.soundboardDamping);
     if (np.lid !== old.lid || np.room !== old.room || np.volume !== old.volume) this.updatePost();
+    else if (np.seat !== old.seat) this.room.configure(np.room, np.seat);
   }
 
   setCalibration(cal: Calibration): void {
@@ -329,6 +364,7 @@ export class PianoCore {
 
   /** Queue an event at an absolute frame (or immediately if omitted / in the past). */
   schedule(ev: PianoEvent, frame?: number): void {
+    if (this.retired && !letsGo(ev)) return;
     const f = frame === undefined ? this.frame : Math.max(this.frame, Math.floor(frame));
     const q = this.queue;
     let i = q.length;
@@ -349,6 +385,7 @@ export class PianoCore {
         const i = ev.midi - KEY_LO;
         if (i < 0 || i >= NUM_KEYS) return;
         if (ev.velocity <= 0) return this.apply({ type: 'noteOff', midi: ev.midi });
+        if (this.retired) return;
         const v = this.voices[i];
         if (!v.active) {
           if (this.pending[i]) {

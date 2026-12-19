@@ -25,10 +25,16 @@ describe('cello (v2)', () => {
     for (const id of ['violin', 'viola']) {
       expect(BOWED[id].radiation, id).toBeUndefined();
       expect(BOWED[id].torsion, id).toBeUndefined();
-      expect(BOWED[id].idleCoupling, id).toBeUndefined();
+      // (audio audit 3: the viola's idle open strings are loosely coupled too, by the ratio whose release
+      // tails are the recording's: scripts/strings-tails.ts; the violin's are as they were)
+      if (id === 'violin') expect(BOWED[id].idleCoupling, id).toBeUndefined();
+      else expect(BOWED[id].idleCoupling, id).toBe(0.2);
       expect(BOWED[id].bowWidth, id).toBeUndefined();
-      expect(BOWED[id].rosinNoise, id).toBeUndefined();
+      // (NEXT5: the violin's and viola's rosin noise is fitted to their recordings now, as the cello's
+      // was, and the viola's attack: see bowed-fit.json; their bodies are design.body)
+      expect(BOWED[id].body, id).toBeDefined();
     }
+    expect(BOWED.cello.body).toBeUndefined();
     // the hair ribbon's contact: a physical width, about a centimetre
     expect(BOWED.cello.bowWidth).toBeGreaterThan(0.004);
     expect(BOWED.cello.bowWidth).toBeLessThan(0.016);
@@ -45,7 +51,8 @@ describe('cello (v2)', () => {
   it('bowed notes sound at pitch within ±3 ¢ across the four strings (no vibrato), at 44.1 and 48 kHz', () => {
     for (const fs of [44100, 48000])
       for (const m of [36, 40, 43, 47, 50, 55, 57, 62]) {
-        const x = mono(play(m, 1.5, { vibrato: 0 }, fs));
+        // (the string's own pitch: the finger where the model has it, `human` 0)
+        const x = mono(play(m, 1.5, { vibrato: 0, human: 0 }, fs));
         expect(x.every((v) => Number.isFinite(v) && Math.abs(v) < 20)).toBe(true);
         const c = analyzeSustained(x, fs, { start: Math.round(0.6 * fs), end: x.length }, m).cents;
         expect(Math.abs(c), `fs ${fs} m${m}`).toBeLessThan(3);

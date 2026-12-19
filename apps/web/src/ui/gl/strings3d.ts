@@ -12,7 +12,7 @@
 //     button (or the cello's endpin), a chinrest; the strings as wound and plain steel, with silk;
 //   the bow: an octagonal cambered stick, the head with its face plate, the hair ribbon, the ebony
 //     frog with ferrule, slide and pearl eye, the winding, the thumb leather and the button.
-// Live: the top lit by the body's modes, the strings glowing with their levels, the stopping point a
+// Live: the strings glowing with their levels, the stopping point a
 // glowing bar on the fingerboard under its string (rocking with the vibrato), the bowed string's
 // shape moving in the bowing direction, and the bow at its contact point and hair position.
 //
@@ -27,10 +27,13 @@
 import type { VisualFrame } from '@piano-model/engine';
 import { ShapeUtils, Vector2 } from 'three';
 import type { BowedGeom } from '../stage-draw.ts';
-import { INK } from '../stage-draw.ts';
+import { world } from '../../themes/worlds.ts';
 import { type Batch, type Mat4, type Mesh, type RGBA, type Vec3, add, chain, cross, ink, lerp3, mul, norm, rotY, rotZ, scale, sub, translate, xdir, xform } from './gl3d.ts';
 import { M, MeshBuilder, cyl, grid, lathe, spline, tube, variant, type Mat, type PaintSpec } from './mesh.ts';
+import { fholeOf } from './fholes.ts';
 import { CELLO, VIOLIN, type Outline } from './outlines.ts';
+import { BASS } from './bass-outline.ts';
+import { bassBridge, buildMachines, type HeadFrame } from './bass3d.ts';
 
 type P2 = [number, number];
 type RGB = [number, number, number];
@@ -85,9 +88,22 @@ interface Spec {
   vTop: RGB;
   vBack: RGB;
   vEdge: RGB;
+  /** The double bass's own (bass3d.ts builds its fittings):
+   *  `flat` — its back flat (a slight crown across, from the bars), bent towards the top at the
+   *    break: u along the body from the neck end, the cant above it (rad) and the bend's width (m);
+   *    the ribs follow it, so they are shallowest at the neck block;
+   *  `rollers` — machines instead of pegs: the rollers' places along the pegbox (head-profile units,
+   *    from the nut) and how deep they sit between the cheeks' front edge and the back (0–1);
+   *  `stand` — how far it leans back (rad) and the endpin socket's height off the floor (m);
+   *  `bowK` — a French bass bow's frog, head and stick height over the cello's (×), its hair the
+   *    engine's */
+  flat?: { at: number; cant: number; bend: number; crown: number };
+  rollers?: { a: number[]; depth: number };
+  stand?: [number, number];
+  bowK?: number;
 }
 const mm = 0.001;
-const SPEC: Record<'violin' | 'viola' | 'cello', Spec> = {
+const SPEC: Record<BowedGeom['id'], Spec> = {
   violin: {
     body: 0.356, ol: VIOLIN, rib: 0.031, archT: 0.0155, archB: 0.0145, edgeT: 3.8 * mm, over: 2.6 * mm, rE: 1.6 * mm, plateT: 2.8 * mm, ribT: 1.1 * mm,
     purf: [4 * mm, 1.2 * mm], chan: [4.6 * mm, 2.2 * mm, 0.55 * mm], rise: 22 * mm, button: 10 * mm,
@@ -112,7 +128,33 @@ const SPEC: Record<'violin' | 'viola' | 'cello', Spec> = {
     dia: [1.6 * mm, 1.3 * mm, 1.05 * mm, 0.8 * mm], wound: [true, true, true, true], grain: [1.4 * mm, 3.2 * mm], flame: 7 * mm,
     vTop: [138, 54, 22], vBack: [130, 48, 18], vEdge: [58, 20, 8],
   },
+  // A 3/4 orchestral double bass, as makers build them (docs/3d-reference.md, "Double bass"): body 1110
+  // (Gewa Ideale 3/4: 111 cm, bouts 487/370/645, ribs 203; Thomann 11: 1090, ribs 200; Walther Solo:
+  // 1102), the bouts in bass-outline.ts; ribs 200 at the tail, a little less towards the shoulders,
+  // and the flat back's break (at the upper bout's widest, canted 10.5°) takes another 45 mm off at
+  // the neck block (≈ 148 mm there); the top arched 30 mm. String length the engine's 1.05 m, neck
+  // (nut to the body's edge) 430, so the stop is 620 (the f-holes' nicks); fingerboard 880, 44 wide at
+  // the nut and 108 at its end; bridge 160 high on 150 mm feet (a cut-down 3/4 blank: 160–191 mm as
+  // sold); the fingerboard's plane 181 mm over the ribs at the bridge, so the strings stand ≈ 7 mm off
+  // its end (orchestral action: 5–7 on the G, 7–10 on the E); head 330 (nut to the scroll's back),
+  // pegbox 62 wide at the nut, 90 across the eyes; string spacing 31 at the bridge, 10.5 at the nut;
+  // strings E 2.7, A 2.3, D 1.9, G 1.6 mm (steel-core orchestral sets). Over all: 1.87 m from the
+  // scroll to the tail (retail listings: 1.83–1.84 m without the endpin).
+  bass: {
+    body: 1.11, ol: BASS, rib: 0.2, archT: 0.03, archB: 0.006, edgeT: 7 * mm, over: 4.5 * mm, rE: 3.2 * mm, plateT: 5 * mm, ribT: 2.2 * mm,
+    purf: [8 * mm, 2 * mm], chan: [11 * mm, 5 * mm, 1.2 * mm], rise: 60 * mm, button: 26 * mm,
+    neck: 0.43, fbLen: 0.88, fbW: [0.044, 0.108], fbThick: 0.011, fbCrown: 0.011, bridgeH: 0.16, bridgeW: 0.15, bridgeR: 0.12, proj: 0.181, overstand: 0.03,
+    head: 0.33, pbW: 0.062, eyeW: 0.09, tail: 0.36, spreadB: 0.031, spreadN: 0.0105, neckDepth: [0.04, 0.05], stick: [0.0068, 0.0047], hairW: 0.016,
+    dia: [2.7 * mm, 2.3 * mm, 1.9 * mm, 1.6 * mm], wound: [true, true, true, true], grain: [1.6 * mm, 3.6 * mm], flame: 8.5 * mm,
+    vTop: [110, 54, 24], vBack: [100, 46, 18], vEdge: [50, 20, 8],
+    flat: { at: 0.24, cant: 0.183, bend: 0.05, crown: 3 * mm },
+    rollers: { a: [0.11, 0.23, 0.35, 0.47], depth: 0.45 },
+    stand: [0.27, 0.22],
+    bowK: 1.3,
+  },
 };
+/** standing on an endpin: the cello and the double bass */
+const standing = (id: string) => id === 'cello' || id === 'bass';
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const sstep = (a: number, b: number, x: number) => {
@@ -137,6 +179,8 @@ interface Plate {
   xb: number;
   /** distance to the outline (from a precomputed grid) */
   dist: (x: number, z: number) => number;
+  /** the same without its creases (smoothed; 0 outside): what the arch rises by */
+  distS: (x: number, z: number) => number;
 }
 
 /** resample a closed polyline to n points, closer together where it turns (the corners) */
@@ -238,10 +282,63 @@ function hookCorners(pts: P2[], B: number): P2[] {
   return out;
 }
 
+/** The traced half-widths with their two ends closed, as points (u, half-width / body length).
+ *  The row scan sees an outline's end as a single row: the width jumps from nothing to 10–15 % of the
+ *  length, and at the tail it also takes in the lower rib under the plate's edge (a few rows of one
+ *  width). Left so, each end was a straight cut with a sharp corner at either side, and at a cello's
+ *  tail the ribs folded over at the corner (a black slit). Each end is closed instead by the conic
+ *  through its end point, square to the centre line there, that fits the bout's own stations from 1.5
+ *  to 8 % of the length in (hw² = 2Re + ke²: the flat-bottomed curve of a real bout's end); it takes
+ *  over from the trace between 4 and 2 % in. */
+function closeEnds(hw: number[]): P2[] {
+  const N = hw.length;
+  const du = 1 / (N - 1);
+  const fit = (at: (i: number) => number): ((e: number) => number) | null => {
+    let a11 = 0;
+    let a12 = 0;
+    let a22 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    for (let i = 1; i < N; i++) {
+      const e = i * du;
+      if (e < 0.015 || e > 0.08) continue;
+      const y = at(i) ** 2;
+      const p = 2 * e;
+      const q = e * e;
+      a11 += p * p;
+      a12 += p * q;
+      a22 += q * q;
+      b1 += p * y;
+      b2 += q * y;
+    }
+    const det = a11 * a22 - a12 * a12;
+    const R = (b1 * a22 - b2 * a12) / det;
+    const k = (a11 * b2 - a12 * b1) / det;
+    // (a curve that still widens over the stretch it is used for, or none)
+    if (!(R > 0) || !(R + k * 0.04 > 0)) return null;
+    return (e) => Math.sqrt(Math.max(0, 2 * R * e + k * e * e));
+  };
+  const head = fit((i) => hw[i]);
+  const tail = fit((i) => hw[N - 1 - i]);
+  const E0 = 0.02;
+  const E1 = 0.04;
+  const K = 24;
+  const out: P2[] = [];
+  if (head) for (let j = 0; j < K; j++) out.push([E0 * (j / K) ** 2, head(E0 * (j / K) ** 2)]);
+  for (let i = 0; i < N; i++) {
+    const u = i * du;
+    const cap = u < 0.5 ? head : tail;
+    const e = u < 0.5 ? u : 1 - u;
+    if (!cap) out.push([u, hw[i]]);
+    else if (e >= E0) out.push([u, hw[i] + (cap(e) - hw[i]) * (1 - sstep(E0, E1, e))]);
+  }
+  if (tail) for (let j = K - 1; j >= 0; j--) out.push([1 - E0 * (j / K) ** 2, tail(E0 * (j / K) ** 2)]);
+  return out;
+}
+
 function makePlate(ol: Outline, B: number, n: number, button: number): Plate {
   const N = ol.hw.length;
-  const bass0: P2[] = [];
-  for (let i = 0; i < N; i++) bass0.push([(i / (N - 1)) * B, ol.hw[i] * B]);
+  const bass0: P2[] = closeEnds(ol.hw).map(([u, h]): P2 => [u * B, h * B]);
   const bass = hookCorners(bass0, B);
   let pts: P2[] = [...bass, ...bass.slice(1, bass.length - 1).reverse().map(([x, z]): P2 => [x, -z])];
   if (button > 0) {
@@ -349,37 +446,138 @@ function makePlate(ol: Outline, B: number, n: number, button: number): Plate {
     px[i] = poly[i][0];
     pz[i] = poly[i][1];
   }
+  // (each edge's run and squared length, once; and the edges in runs of 16 along the outline, each run
+  // in its box: a point looks first in the run that held its neighbour's nearest edge, then only in the
+  // runs whose box could hold a nearer one. The same nearest distance as from every edge, without
+  // measuring most of them)
+  const EX = new Float64Array(n);
+  const EZ = new Float64Array(n);
+  const DEN = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    EX[i] = px[j] - px[i];
+    EZ[i] = pz[j] - pz[i];
+    DEN[i] = EX[i] * EX[i] + EZ[i] * EZ[i] || 1;
+  }
+  const RUN = 16;
+  const runs = Math.ceil(n / RUN);
+  const rx0 = new Float64Array(runs).fill(Infinity);
+  const rx1 = new Float64Array(runs).fill(-Infinity);
+  const rz0 = new Float64Array(runs).fill(Infinity);
+  const rz1 = new Float64Array(runs).fill(-Infinity);
+  for (let i = 0; i < n; i++) {
+    const c = Math.floor(i / RUN);
+    const j = (i + 1) % n;
+    rx0[c] = Math.min(rx0[c], px[i], px[j]);
+    rx1[c] = Math.max(rx1[c], px[i], px[j]);
+    rz0[c] = Math.min(rz0[c], pz[i], pz[j]);
+    rz1[c] = Math.max(rz1[c], pz[i], pz[j]);
+  }
+  let best = Infinity;
+  let bestRun = 0;
+  let x = 0;
+  let z = 0;
+  /** the nearest of a run's edges to (x, z), into best */
+  const run = (c: number) => {
+    const end = Math.min(n, (c + 1) * RUN);
+    for (let i = c * RUN; i < end; i++) {
+      const ex = EX[i];
+      const ez = EZ[i];
+      const u = (x - px[i]) * ex + (z - pz[i]) * ez;
+      // (the same t as clamp(u / den, 0, 1))
+      const t = u <= 0 ? 0 : u >= DEN[i] ? 1 : u / DEN[i];
+      const dx = x - px[i] - ex * t;
+      const dz = z - pz[i] - ez * t;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < best) {
+        best = d2;
+        bestRun = c;
+      }
+    }
+  };
   for (let gz = 0; gz <= GZ; gz++)
     for (let gx = 0; gx <= GX; gx++) {
-      const x = x0 + ((x1 - x0) * gx) / GX;
-      const z = z0 + ((z1 - z0) * gz) / GZ;
-      let best = Infinity;
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n;
-        const ex = px[j] - px[i];
-        const ez = pz[j] - pz[i];
-        const t = clamp(((x - px[i]) * ex + (z - pz[i]) * ez) / (ex * ex + ez * ez || 1), 0, 1);
-        const dx = x - px[i] - ex * t;
-        const dz = z - pz[i] - ez * t;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < best) best = d2;
+      x = x0 + ((x1 - x0) * gx) / GX;
+      z = z0 + ((z1 - z0) * gz) / GZ;
+      best = Infinity;
+      const seed = bestRun;
+      run(seed);
+      for (let c = 0; c < runs; c++) {
+        if (c === seed) continue;
+        const dx = Math.max(rx0[c] - x, 0, x - rx1[c]);
+        const dz = Math.max(rz0[c] - z, 0, z - rz1[c]);
+        // (a hair of margin: rounding never leaves out an edge as near as the nearest found)
+        if (dx * dx + dz * dz > best * (1 + 1e-9) + 1e-18) continue;
+        run(c);
       }
       D[gz * (GX + 1) + gx] = Math.sqrt(best);
     }
   // Catmull–Rom across the grid: smooth (C1), so the channel's normals have no kinks at the cells
   const r = GX + 1;
-  const g = (ix: number, iz: number) => D[clamp(iz, 0, GZ) * r + clamp(ix, 0, GX)];
   const cr = (p0: number, p1: number, p2: number, p3: number, t: number) => 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
-  const dist = (x: number, z: number) => {
-    const fx = clamp(((x - x0) / (x1 - x0)) * GX, 0, GX - 1e-6);
-    const fz = clamp(((z - z0) / (z1 - z0)) * GZ, 0, GZ - 1e-6);
-    const ix = Math.floor(fx);
-    const iz = Math.floor(fz);
-    const tx = fx - ix;
-    const tz = fz - iz;
-    const row = (k: number) => cr(g(ix - 1, iz + k), g(ix, iz + k), g(ix + 1, iz + k), g(ix + 2, iz + k), tx);
-    return Math.max(0, cr(row(-1), row(0), row(1), row(2), tz));
+  const sampler = (G: Float32Array) => {
+    // (the four columns' offsets and each row's, clamped to the grid; no closures made per call)
+    const row = (o: number, c0: number, c1: number, c2: number, c3: number, tx: number) => cr(G[o + c0], G[o + c1], G[o + c2], G[o + c3], tx);
+    return (x: number, z: number) => {
+      const fx = clamp(((x - x0) / (x1 - x0)) * GX, 0, GX - 1e-6);
+      const fz = clamp(((z - z0) / (z1 - z0)) * GZ, 0, GZ - 1e-6);
+      const ix = Math.floor(fx);
+      const iz = Math.floor(fz);
+      const tx = fx - ix;
+      const tz = fz - iz;
+      const c0 = clamp(ix - 1, 0, GX);
+      const c1 = clamp(ix, 0, GX);
+      const c2 = clamp(ix + 1, 0, GX);
+      const c3 = clamp(ix + 2, 0, GX);
+      return Math.max(0, cr(row(clamp(iz - 1, 0, GZ) * r, c0, c1, c2, c3, tx), row(clamp(iz, 0, GZ) * r, c0, c1, c2, c3, tx), row(clamp(iz + 1, 0, GZ) * r, c0, c1, c2, c3, tx), row(clamp(iz + 2, 0, GZ) * r, c0, c1, c2, c3, tx), tz));
+    };
   };
+  const dist = sampler(D);
+  // The same distance, smoothed, for the arch's rise. The exact distance has a crease wherever the
+  // nearest point of the edge changes sides: along a line in from each corner. A height that follows it
+  // has that crease too, and the varnish's reflection broke along it in steps the size of the mesh's
+  // cells (a hard, stepped smear across a bout's highlight). So: signed (negative outside, so that a
+  // smooth edge stays where it is), then a Gaussian of σ = 1.6 % of the body length (a cello: 12 mm).
+  const DS = new Float32Array(D.length);
+  {
+    const xs: number[] = [];
+    for (let gz = 0; gz <= GZ; gz++) {
+      const z = z0 + ((z1 - z0) * gz) / GZ;
+      xs.length = 0;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        if (pz[i] > z !== pz[j] > z) xs.push(px[i] + ((z - pz[i]) * (px[j] - px[i])) / (pz[j] - pz[i]));
+      }
+      xs.sort((a, b) => a - b);
+      let k = 0;
+      for (let gx = 0; gx <= GX; gx++) {
+        const x = x0 + ((x1 - x0) * gx) / GX;
+        while (k < xs.length && xs[k] < x) k++;
+        DS[gz * r + gx] = k % 2 ? D[gz * r + gx] : -D[gz * r + gx];
+      }
+    }
+    const sig = (0.016 * B * GX) / (x1 - x0);
+    const R = Math.ceil(3 * sig);
+    const ker = Array.from({ length: 2 * R + 1 }, (_, i) => Math.exp(-0.5 * ((i - R) / sig) ** 2));
+    const ksum = ker.reduce((a, b) => a + b, 0);
+    // (beyond the grid the distance runs on as it left it)
+    const blur = (len: number, stride: number, lines: number, step: number) => {
+      const line = new Float32Array(len);
+      for (let l = 0; l < lines; l++) {
+        const o = l * step;
+        for (let i = 0; i < len; i++) line[i] = DS[o + i * stride];
+        const at = (i: number) => (i < 0 ? line[0] + (line[0] - line[1]) * -i : i >= len ? line[len - 1] + (line[len - 1] - line[len - 2]) * (i - len + 1) : line[i]);
+        for (let i = 0; i < len; i++) {
+          let s = 0;
+          for (let k = -R; k <= R; k++) s += ker[k + R] * at(i + k);
+          DS[o + i * stride] = s / ksum;
+        }
+      }
+    };
+    blur(GX + 1, 1, GZ + 1, r);
+    blur(GZ + 1, r, GX + 1, 1);
+  }
+  const distS = sampler(DS);
   // insets: offset along the sharp normals, then collapse any stretch that folded back on itself
   // (inside a corner's tip) to one point, so the inset keeps a sharp corner without loops
   const sharp = poly.map((_, i): P2 => {
@@ -460,16 +658,20 @@ function makePlate(ol: Outline, B: number, n: number, button: number): Plate {
     cache.set(d, q);
     return q;
   };
-  return { B, poly, nrm, inset, hwMax, W, xa: (ia / (N - 1)) * B, xb: (ib / (N - 1)) * B, dist };
+  return { B, poly, nrm, inset, hwMax, W, xa: (ia / (N - 1)) * B, xb: (ib / (N - 1)) * B, dist, distS };
 }
 
-/** the arch above the edge level: a long × cross arch, rising out of the channel round the edge */
+/** the arch above the edge level: a long × cross arch, rising out of the channel round the edge (the
+ *  channel follows the edge exactly; the rise follows the smoothed distance, which has no creases) */
 function arch(sp: Spec, pl: Plate, x: number, z: number, h: number): number {
   const d = pl.dist(x, z);
   const u = x / pl.B;
   const t = Math.min(1, Math.abs(z) / pl.W(x));
   const [cc, cw, cd] = sp.chan;
-  const S = sstep(cc * 0.8, cc * 0.8 + sp.rise, d);
+  // (a quintic step: its curvature starts and ends at zero. A cubic one's stops dead where the rise
+  // ends, a line round the plate that showed as a hard edge in the varnish's reflection)
+  const ts = clamp((pl.distS(x, z) - cc * 0.8) / sp.rise, 0, 1);
+  const S = ts * ts * ts * (ts * (6 * ts - 15) + 10);
   const L = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(2 * u - 1), 2.4)), 0.62);
   const C = Math.pow(Math.cos((Math.PI / 2) * t), 1.25);
   return h * L * C * S - cd * Math.exp(-(((d - cc) / cw) ** 2));
@@ -632,51 +834,73 @@ function paintPlate(id: string, sp: Spec, pl: Plate, holes: P2[][] | null, kind:
         }
         glow(mx, mz, 0.07 * B, sp.vEdge, 0.22);
       }
-      for (let k = 0; k < 180; k++) glow(r() * B, (r() * 2 - 1) * pl.hwMax, (0.008 + 0.05 * r()) * B, r() < 0.6 ? sp.vEdge : [214, 130, 60], 0.06 + 0.12 * r());
-      // ---- wear, where a player's hands, chin, knees and bow have been (the Met's photographs: the
-      // varnish rubbed through to the golden ground at the contact points, darkened where sweat has
-      // worked into it, the edges and corners rubbed pale, small scratches and chips everywhere); each
-      // worn place is also written into the aux map's blue channel, which dulls the clear coat there
-      const hw = pl.hwMax;
-      const S = B / 0.356;
-      const wear: [number, number, number, number, number][] = [];
-      const spot = (cx: number, cz: number, rx: number, rz: number, a: number, col: RGB, wa: number) => {
+      // (the mottle: long, faint drifts along the grain, as a brushed coat lies; round clouds of it read as
+      // stains close up)
+      for (let k = 0; k < 150; k++) {
+        const col: RGB = r() < 0.6 ? sp.vEdge : [214, 130, 60];
+        const rx = (0.03 + 0.11 * r()) * B;
+        const rz = (0.005 + 0.016 * r()) * B;
         c.save();
-        c.translate(X(cx), Z(cz));
-        c.scale(1, rz / rx);
+        c.translate(X(r() * B), Z((r() * 2 - 1) * pl.hwMax));
+        c.scale(1, (rz * sz) / (rx * sx));
         const g = c.createRadialGradient(0, 0, 0, 0, 0, rx * sx);
-        g.addColorStop(0, rgba(col, a * 0.45));
-        g.addColorStop(0.6, rgba(col, a * 0.2));
+        const a = 0.04 + 0.07 * r();
+        g.addColorStop(0, rgba(col, a));
+        g.addColorStop(0.5, rgba(col, a * 0.55));
         g.addColorStop(1, rgba(col, 0));
         c.fillStyle = g;
         c.fillRect(-rx * sx, -rx * sx, 2 * rx * sx, 2 * rx * sx);
         c.restore();
-        // the varnish wears unevenly: rubbed through in irregular islands, denser towards the middle
-        for (let k = 0; k < 70; k++) {
-          const t = r() * Math.PI * 2;
-          const q = Math.pow(r(), 0.8) * 0.95;
-          const ix = cx + Math.cos(t) * rx * q;
-          const iz = cz + Math.sin(t) * rz * q;
-          const ir = (0.03 + 0.09 * r()) * rx * (1.2 - q);
-          c.fillStyle = rgba([col[0] + (r() - 0.5) * 20, col[1] + (r() - 0.5) * 16, col[2] + (r() - 0.5) * 12].map(Math.round) as RGB, a * (0.25 + 0.45 * r()) * (1.1 - q));
-          c.beginPath();
-          const nv = 7;
-          for (let v = 0; v <= nv; v++) {
-            const tv = (v / nv) * Math.PI * 2;
-            const rv = ir * (0.6 + 0.6 * r());
-            const px = X(ix + Math.cos(tv) * rv);
-            const pz = Z(iz + Math.sin(tv) * rv * 0.7);
-            if (v) c.lineTo(px, pz);
-            else c.moveTo(px, pz);
+      }
+      // ---- wear, where a player's hands, chin, knees and bow have been (the Met's photographs: the
+      // varnish rubbed thin towards the golden ground at the contact points, darkened where sweat has
+      // worked into it, the edges and corners rubbed pale); each worn place is also written into the aux
+      // map's blue channel, which dulls the clear coat there
+      const hw = pl.hwMax;
+      const S = B / 0.356;
+      const wear: (() => void)[] = [];
+      // A worn place has no edge: the varnish thins towards its middle, unevenly (its outline wanders,
+      // and it is streaked along the grain, the way a hand or a sleeve rubs), and never in spots. Drawn
+      // per pixel on a small canvas and laid on smoothly. (It used to be strewn with 70 pale polygons
+      // as well, "islands" rubbed through to the ground: close up they were blotches of speckle.)
+      const spot = (cx: number, cz: number, rx: number, rz: number, a: number, col: RGB, wa: number) => {
+        const bw = 256;
+        const bh = Math.max(16, Math.round((bw * rz) / rx));
+        const mk = () => {
+          const cv = document.createElement('canvas');
+          cv.width = bw;
+          cv.height = bh;
+          const g = cv.getContext('2d')!;
+          return { cv, g, img: g.createImageData(bw, bh) };
+        };
+        const C = mk();
+        const A = mk();
+        const s0 = r() * 64;
+        for (let py = 0; py < bh; py++)
+          for (let qx = 0; qx < bw; qx++) {
+            // (the canvas is 1.3 radii each way)
+            const u = ((qx + 0.5) / bw) * 2 - 1;
+            const v = ((py + 0.5) / bh) * 2 - 1;
+            const q = 1.3 * Math.hypot(u, v) * (0.78 + 0.44 * vnoise(s0 + u * 1.6, s0 + v * 1.6));
+            const fall = 1 - sstep(0.15, 1, q);
+            const streak = 0.6 + 0.4 * vnoise(s0 + (u * rx * 1.3) / (30 * mm * S), (cz + v * rz * 1.3) / (2.2 * mm * S ** 0.5));
+            const o = (py * bw + qx) * 4;
+            C.img.data[o] = col[0];
+            C.img.data[o + 1] = col[1];
+            C.img.data[o + 2] = col[2];
+            C.img.data[o + 3] = Math.round(255 * a * 0.5 * fall * streak);
+            A.img.data[o + 2] = 255;
+            A.img.data[o + 3] = Math.round(255 * wa * 0.45 * fall);
           }
-          c.closePath();
-          c.fill();
-        }
-        wear.push([cx, cz, rx, rz, wa]);
+        C.g.putImageData(C.img, 0, 0);
+        A.g.putImageData(A.img, 0, 0);
+        const box: [number, number, number, number] = [X(cx - 1.3 * rx), Z(cz - 1.3 * rz), 2.6 * rx * sx, 2.6 * rz * sz];
+        c.drawImage(C.cv, ...box);
+        wear.push(() => aux.drawImage(A.cv, ...box));
       };
       const ground: RGB = [212, 150, 88];
       const sweat: RGB = [64, 26, 10];
-      const cello = id === 'cello';
+      const cello = standing(id);
       if (kind === 'top') {
         // the treble upper bout: the hand in the high positions (the thumb, on the cello)
         spot(0.19 * B, -0.5 * hw, 0.085 * B, 0.07 * B, 0.36, ground, 0.8);
@@ -693,22 +917,13 @@ function paintPlate(id: string, sp: Spec, pl: Plate, holes: P2[][] | null, kind:
         // the C-bouts' edges, where the bow scrapes at the extremes of the string crossing
         for (const sd of [-1, 1]) spot(0.5 * B, sd * 0.6 * hw, 0.05 * B, 0.022 * B, 0.3, ground, 0.6);
         // rosin dust under the strings between the fingerboard's end and the bridge, heaviest by the
-        // bridge, and round its feet
+        // bridge: a faint pale haze (it used to be 2200 dots as well, a square of speckle close up)
         let bx = 0;
         if (holes) for (const hp of holes) for (const [x] of hp) bx += x / (hp.length * holes.length);
         const fbEnd = sp.fbLen - sp.neck;
         const span = bx - fbEnd;
-        for (let k = 0; k < 2200; k++) {
-          const u = Math.pow(r(), 1.7);
-          const x = bx - u * span * 1.05;
-          const z = (r() * 2 - 1) * sp.spreadB * (2.1 - 0.5 * u) + (r() - 0.5) * 0.004 * S;
-          c.fillStyle = `rgba(238,230,208,${(0.03 + 0.1 * r()) * (1 - 0.75 * u)})`;
-          c.beginPath();
-          c.arc(X(x), Z(z), (0.08 + 0.28 * r()) * pm * S ** 0.5, 0, Math.PI * 2);
-          c.fill();
-        }
         glow(bx - 0.25 * span, 0, 0.55 * span, [235, 225, 200], 0.1);
-        glow(bx - 0.02 * B, 0, 0.18 * span, [235, 225, 200], 0.12);
+        glow(bx - 0.02 * B, 0, 0.18 * span, [235, 225, 200], 0.1);
       } else if (cello) {
         // the back's upper bout rests against the player's chest; the lower edges by the knees
         spot(0.24 * B, 0.25 * hw, 0.12 * B, 0.1 * B, 0.3, ground, 0.8);
@@ -719,27 +934,27 @@ function paintPlate(id: string, sp: Spec, pl: Plate, holes: P2[][] | null, kind:
         spot(0.84 * B, 0.3 * hw, 0.1 * B, 0.09 * B, 0.3, ground, 0.8);
         spot(0.86 * B, 0.1 * hw, 0.05 * B, 0.05 * B, 0.2, sweat, 0.6);
       }
-      // scratches (dark hairlines) and chips (where the varnish has flaked off to the ground)
-      for (let k = 0; k < 70; k++) {
+      // a few fine scratches (hairlines), and chips along the edge (where the varnish has flaked off)
+      for (let k = 0; k < 36; k++) {
         const x = (0.05 + 0.9 * r()) * B;
         const z = (r() * 2 - 1) * hw * 0.85;
         const t = r() * Math.PI;
         const len = (2 + 12 * r() * r()) * mm * S;
         // dark where dirt has filled them, pale where they cut through to the ground
-        c.strokeStyle = r() < 0.55 ? `rgba(52,22,8,${0.08 + 0.12 * r()})` : `rgba(226,170,110,${0.1 + 0.14 * r()})`;
+        c.strokeStyle = r() < 0.55 ? `rgba(52,22,8,${0.05 + 0.08 * r()})` : `rgba(226,170,110,${0.05 + 0.08 * r()})`;
         c.lineWidth = Math.max(0.5, (0.05 + 0.07 * r()) * pm * S ** 0.5);
         c.beginPath();
         c.moveTo(X(x), Z(z));
         c.quadraticCurveTo(X(x + Math.cos(t) * len * 0.5 + (r() - 0.5) * len * 0.2), Z(z + Math.sin(t) * len * 0.5), X(x + Math.cos(t) * len), Z(z + Math.sin(t) * len));
         c.stroke();
       }
-      for (let k = 0; k < 60; k++) {
-        // chips mostly near the edge
+      for (let k = 0; k < 40; k++) {
+        // (on the edge only, outside the purfling: out on the plate a chip is a bright speck)
         const i = Math.floor(r() * pl.poly.length);
-        const d = r() < 0.7 ? (0.5 + 4 * r()) * mm * S : (4 + 40 * r()) * mm * S;
+        const d = (0.3 + 0.7 * r()) * sp.purf[0] * 0.8;
         const [px, pz] = pl.poly[i];
         const [nx, nz] = pl.nrm[i];
-        c.fillStyle = `rgba(222,160,92,${0.25 + 0.35 * r()})`;
+        c.fillStyle = `rgba(222,160,92,${0.2 + 0.3 * r()})`;
         c.beginPath();
         c.ellipse(X(px - nx * d), Z(pz - nz * d), (0.25 + 0.8 * r()) * pm * S ** 0.6, (0.2 + 0.5 * r()) * pm * S ** 0.6, r() * Math.PI, 0, Math.PI * 2);
         c.fill();
@@ -760,37 +975,38 @@ function paintPlate(id: string, sp: Spec, pl: Plate, holes: P2[][] | null, kind:
       for (let k = 0; k < 26; k++) runs.push([Math.floor(r() * npl), 4 + Math.floor(r() * 22), 0.2 + 0.3 * r()]);
       c.lineCap = 'round';
       for (const [i0, len, a] of runs) {
-        c.beginPath();
-        for (let j = -len; j <= len; j++) {
-          const [px, pz] = pl.poly[(i0 + j + npl) % npl];
-          const [nx, nz] = pl.nrm[(i0 + j + npl) % npl];
-          const d = 0.6 * mm * S ** 0.5;
-          if (j === -len) c.moveTo(X(px - nx * d), Z(pz - nz * d));
-          else c.lineTo(X(px - nx * d), Z(pz - nz * d));
+        // (a run fades out towards its ends: three strokes, each shorter. One stroke at full strength
+        // ended dead, a pale dash on the edge)
+        const lw = (1.0 + 1.4 * r()) * pm * S ** 0.5;
+        for (const f of [1, 0.68, 0.36]) {
+          const half = Math.max(1, Math.round(len * f));
+          const run = new Path2D();
+          for (let j = -half; j <= half; j++) {
+            const [px, pz] = pl.poly[(i0 + j + npl) % npl];
+            const [nx, nz] = pl.nrm[(i0 + j + npl) % npl];
+            const d = 0.6 * mm * S ** 0.5;
+            if (j === -half) run.moveTo(X(px - nx * d), Z(pz - nz * d));
+            else run.lineTo(X(px - nx * d), Z(pz - nz * d));
+          }
+          c.strokeStyle = `rgba(226,166,98,${a * 0.42})`;
+          c.lineWidth = lw;
+          c.stroke(run);
+          // (the coat dulled along the rubbed edge itself: it used to be a disc round the run's middle,
+          // up to 4 cm across on a cello, a dull patch out on the plate)
+          wear.push(() => {
+            aux.lineCap = 'round';
+            aux.strokeStyle = `rgba(0,0,255,${a * 0.25})`;
+            aux.lineWidth = lw * 2;
+            aux.stroke(run);
+          });
         }
-        c.strokeStyle = `rgba(226,166,98,${a})`;
-        c.lineWidth = (1.0 + 1.4 * r()) * pm * S ** 0.5;
-        c.stroke();
-        const [px, pz] = pl.poly[i0];
-        wear.push([px, pz, 0.006 * S + len * 0.0006 * S, 0.006 * S + len * 0.0006 * S, a]);
       }
       c.lineCap = 'butt';
       // (the wear into the aux map's blue channel, once the aux is laid down below)
       const wearToAux = () => {
         aux.save();
         aux.globalCompositeOperation = 'lighter';
-        for (const [cx, cz, rx, rz, a] of wear) {
-          aux.save();
-          aux.translate(X(cx), Z(cz));
-          aux.scale(1, rz / rx);
-          const g = aux.createRadialGradient(0, 0, 0, 0, 0, rx * sx);
-          g.addColorStop(0, `rgba(0,0,255,${a})`);
-          g.addColorStop(0.6, `rgba(0,0,255,${a * 0.5})`);
-          g.addColorStop(1, 'rgba(0,0,255,0)');
-          aux.fillStyle = g;
-          aux.fillRect(-rx * sx, -rx * sx, 2 * rx * sx, 2 * rx * sx);
-          aux.restore();
-        }
+        for (const w of wear) w();
         aux.restore();
       };
 
@@ -955,12 +1171,15 @@ interface ScrollDims {
   /** the neck's depth and a half-width inside its section, at the nut (where the chin grows out of it) */
   neckD: number;
   wNeck: number;
+  /** where the pegs (or a bass's rollers) go along the pegbox, and how deep between its front and back */
+  pegA?: number[];
+  pegDepth?: number;
 }
 
 /** the scroll, carved: the pegbox (cheeks, floor, open throat), the back fluted from the chin over the
  *  crown, the volute's 2.6 turns stepping out towards the eye, each turn's side hollowed inside a
  *  chamfered rim, and the eye. Returns where the pegs go. */
-function buildScroll(mb: MeshBuilder, d: ScrollDims, wood: Mat, inside: Mat, dark: Mat): { peg: (k: number) => { c: Vec3; w: number; depth: number } } {
+function buildScroll(mb: MeshBuilder, d: ScrollDims, wood: Mat, inside: Mat, dark: Mat): { peg: (k: number) => { c: Vec3; w: number; depth: number }; frame: HeadFrame } {
   const { N, A, H, Lh } = d;
   const toL = (p: P2, z: number): Vec3 => [N[0] + Lh * (p[0] * A[0] + p[1] * H[0]), N[1] + Lh * (p[0] * A[1] + p[1] * H[1]), N[2] + z];
   const dirL = (p: P2): Vec3 => norm([p[0] * A[0] + p[1] * H[0], p[0] * A[1] + p[1] * H[1], 0]);
@@ -1230,17 +1449,18 @@ function buildScroll(mb: MeshBuilder, d: ScrollDims, wood: Mat, inside: Mat, dar
   };
   return {
     peg: (k: number) => {
-      const a = SCROLL.pegA[k];
+      const a = (d.pegA ?? SCROLL.pegA)[k];
       const hf = hAt(frontL, a);
       const hb = hAt(backL, a);
-      return { c: toL([a, hf + (hb - hf) * SCROLL.pegDepth], 0), w: wPeg(a), depth: (hf - hb) * Lh };
+      return { c: toL([a, hf + (hb - hf) * (d.pegDepth ?? SCROLL.pegDepth)], 0), w: wPeg(a), depth: (hf - hb) * Lh };
     },
+    frame: { toL: (a, h, z) => toL([a, h], z), A, H, Lh, w: wPeg, front: (a) => hAt(frontL, a), back: (a) => hAt(backL, a), cheek: d.cheek },
   };
 }
 
 // ---------------------------------------------------------------- the model
 export interface BowedModel {
-  id: 'violin' | 'viola' | 'cello';
+  id: BowedGeom['id'];
   sp: Spec;
   L: number;
   /** body → world */
@@ -1267,6 +1487,10 @@ export interface BowedModel {
   bowPose: { dir: Vec3; up: Vec3; contact: Vec3; t: number } | null;
   /** the hair as posed last (world: frog end, tip end) and the contact point along it (0…1) */
   bowLine: { a: Vec3; b: Vec3; pos: number } | null;
+  /** the bow at the middle of its hair (the stage frames the instrument with it there: fit3d.ts) */
+  bowFit?: { mesh: Mesh; m: Mat4 };
+  /** a bass's machines: its rollers' centres (local), nearest the nut first; null where it has pegs */
+  rollers: Vec3[] | null;
 }
 
 export function buildBowedModel(g: BowedGeom): BowedModel {
@@ -1278,36 +1502,31 @@ export function buildBowedModel(g: BowedGeom): BowedModel {
   const S = B / 0.356; // the violin's scale, for small fittings
   const mb = new MeshBuilder();
   const topMb = new MeshBuilder();
-  const N = g.id === 'cello' ? 600 : 520;
+  const N = standing(g.id) ? 600 : 520;
   const pl = makePlate(sp.ol, B, N, 0);
   const plB = makePlate(sp.ol, B, N, sp.button);
   // the inside (seen only through the f-holes) needs far less
   const plIn = makePlate(sp.ol, B, Math.round(N / 4), 0);
-  const ribH = (x: number) => sp.rib * (0.955 + 0.045 * clamp(x / B, 0, 1));
-  const yTop = (x: number, z: number) => sp.edgeT + arch(sp, pl, x, z, sp.archT - sp.edgeT);
-  const yBack = (x: number, z: number) => -ribH(x) - sp.edgeT - arch(sp, plB, x, z, sp.archB - sp.edgeT);
-  // f-holes, from the traced one, its notches on the bridge line; the trace's row-by-row wobble
-  // smoothed out (a Gaussian along it, σ ≈ 1.2 mm: the eyes and wings keep their shape)
-  const fb = ((): P2[] => {
-    const q = resample(sp.ol.fhole, 480, 0);
-    let per = 0;
-    for (let i = 0; i < q.length; i++) per += Math.hypot(q[(i + 1) % q.length][0] - q[i][0], q[(i + 1) % q.length][1] - q[i][1]);
-    const sig = (0.0012 * S ** 0.5) / B / (per / q.length);
-    const k = Math.max(1, Math.ceil(2.5 * sig));
-    return q.map((_, i): P2 => {
-      let x = 0;
-      let z = 0;
-      let ws = 0;
-      for (let j = -k; j <= k; j++) {
-        const wj = Math.exp(-0.5 * (j / sig) ** 2);
-        const p = q[(i + j + q.length) % q.length];
-        x += p[0] * wj;
-        z += p[1] * wj;
-        ws += wj;
+  const fl = sp.flat;
+  // the ribs: a little shallower towards the neck; a flat back's break takes more off above it (the
+  // cant, bent over `bend`: a smooth ramp, (d + √(d² + w²) − w) / 2 of the distance d above the break)
+  const ribH = fl
+    ? (x: number) => {
+        const d = fl.at * B - x;
+        return sp.rib * (0.965 + 0.035 * clamp(x / B, 0, 1)) - Math.tan(fl.cant) * (d + Math.sqrt(d * d + fl.bend * fl.bend) - fl.bend) * 0.5;
       }
-      return [x / ws, z / ws];
-    });
-  })();
+    : (x: number) => sp.rib * (0.955 + 0.045 * clamp(x / B, 0, 1));
+  const yTop = (x: number, z: number) => sp.edgeT + arch(sp, pl, x, z, sp.archT - sp.edgeT);
+  // a flat back: no channel, no arch, only the slight crown across that its bars give it
+  const yBack = fl
+    ? (x: number, z: number) => {
+        const t = Math.min(1, Math.abs(z) / plB.W(x));
+        return -ribH(x) - sp.edgeT - fl.crown * (1 - t * t) * Math.sin(Math.PI * clamp(x / B, 0, 1)) ** 0.5;
+      }
+    : (x: number, z: number) => -ribH(x) - sp.edgeT - arch(sp, plB, x, z, sp.archB - sp.edgeT);
+  // f-holes: constructed (fholes.ts: round eyes, an S stem, the wings' tips, the nicks), their nicks
+  // on the bridge line. (The photograph's trace was lumpy, however it was smoothed.)
+  const fb = fholeOf(sp.ol);
   let fu0 = Infinity;
   let fu1 = -Infinity;
   for (const [u] of fb) {
@@ -1321,9 +1540,11 @@ export function buildBowedModel(g: BowedGeom): BowedModel {
   // ---- materials (painted plates; the rest flamed or plain)
   const mTop = variant(M.varnishTop, { paint: paintPlate(g.id, sp, pl, holes, 'top'), kind: 1 });
   const mBack = variant(M.varnish, { paint: paintPlate(g.id, sp, plB, null, 'back') });
-  const flamed = variant(M.varnish, { col: [sp.vBack[0] / 255, sp.vBack[1] / 255, sp.vBack[2] / 255], tint: true });
-  const flamedW = variant(M.varnishWorn, { col: [sp.vBack[0] / 255, sp.vBack[1] / 255, sp.vBack[2] / 255], tint: true });
-  const flamedDark = variant(M.varnishDark,{ col: [sp.vEdge[0] / 255, sp.vEdge[1] / 255, sp.vEdge[2] / 255], tint: true });
+  // (a bass's maple is figured broader: its flame at 1.7× the violin's)
+  const tx = g.id === 'bass' ? { texScale: 1.7 } : {};
+  const flamed = variant(M.varnish, { col: [sp.vBack[0] / 255, sp.vBack[1] / 255, sp.vBack[2] / 255], tint: true, ...tx });
+  const flamedW = variant(M.varnishWorn, { col: [sp.vBack[0] / 255, sp.vBack[1] / 255, sp.vBack[2] / 255], tint: true, ...tx });
+  const flamedDark = variant(M.varnishDark,{ col: [sp.vEdge[0] / 255, sp.vEdge[1] / 255, sp.vEdge[2] / 255], tint: true, ...tx });
   // ---- plates: arched surfaces fanned from the spine to the edge round's inner line
   // the plate's surface over its outline (inset by `inset`): a grid clipped to the outline — whole
   // cells inside, boundary cells cut to it (Sutherland–Hodgman) and triangulated — finer near the
@@ -1361,18 +1582,26 @@ export function buildBowedModel(g: BowedGeom): BowedModel {
     const big = 0.017 * B * coarse;
     const nx = Math.ceil((x1 - x0) / big);
     const nz = Math.ceil((z1 - z0) / big);
-    // scanline inside test at a cell's centre
+    // scanline inside test at a cell's centre (the outline's crossings of a row are found once: the
+    // cells of a row share them)
+    const rows = new Map<number, number[]>();
     const inside = (x: number, z: number) => {
-      let c = false;
-      for (let i = 0, j = n - 1; i < n; j = i++) {
-        const [xi, zi] = Q[i];
-        const [xj, zj] = Q[j];
-        if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+      let xs = rows.get(z);
+      if (!xs) {
+        xs = [];
+        for (let i = 0, j = n - 1; i < n; j = i++) {
+          const [xi, zi] = Q[i];
+          const [xj, zj] = Q[j];
+          if (zi > z !== zj > z) xs.push(((xj - xi) * (z - zi)) / (zj - zi) + xi);
+        }
+        rows.set(z, xs);
       }
+      let c = false;
+      for (const xc of xs) if (x < xc) c = !c;
       return c;
     };
     // cells the outline passes through (sampled along each edge)
-    const fine = 2;
+    const fine = 4;
     const fx = nx * fine;
     const fz = nz * fine;
     const small = big / fine;
@@ -1412,14 +1641,26 @@ export function buildBowedModel(g: BowedGeom): BowedModel {
       if (poly.length) clip((q) => q[1] <= rz1, iz(rz1));
       return poly;
     };
+    const grid = new Map<number, ReturnType<typeof vtx>>();
+    const gv = (ix: number, iz: number) => {
+      const k = iz * (fx + 2) + ix;
+      let v = grid.get(k);
+      if (!v) grid.set(k, (v = vtx(x0 + ix * small, z0 + iz * small)));
+      return v;
+    };
     const cell = (cx0: number, cz0: number, sz: number, fineIx: number, fineIz: number, span: number) => {
       // any boundary in this cell?
       let edge = false;
       for (let a = 0; a < span && !edge; a++) for (let c2 = 0; c2 < span && !edge; c2++) if (edgeCell[(fineIz + c2) * fx + fineIx + a]) edge = true;
       if (!edge) {
         if (!inside(cx0 + sz / 2, cz0 + sz / 2)) return;
-        tri([cx0, cz0], [cx0 + sz, cz0], [cx0 + sz, cz0 + sz]);
-        tri([cx0, cz0], [cx0 + sz, cz0 + sz], [cx0, cz0 + sz]);
+        // (a whole cell: its corners are grid points, each worked out once for the cells that share it)
+        const A = gv(fineIx, fineIz);
+        const Bv = gv(fineIx + span, fineIz);
+        const Cv = gv(fineIx + span, fineIz + span);
+        const Dv = gv(fineIx, fineIz + span);
+        b.stri(A.pos, Bv.pos, Cv.pos, A.nrm, Bv.nrm, Cv.nrm, m, A.uv, Bv.uv, Cv.uv);
+        b.stri(A.pos, Cv.pos, Dv.pos, A.nrm, Cv.nrm, Dv.nrm, m, A.uv, Cv.uv, Dv.uv);
         return;
       }
       const piece = clipRect(cx0, cz0, cx0 + sz, cz0 + sz);
@@ -1446,8 +1687,10 @@ export function buildBowedModel(g: BowedGeom): BowedModel {
       for (let i = 0; i < nx; i++) {
         const cx0 = x0 + i * big;
         const cz0 = z0 + j * big;
-        // near the edge (the channel, the corners): four smaller cells
-        const near = p.dist(cx0 + big / 2, cz0 + big / 2) < 0.035 * B * Math.max(1, coarse * 0.5);
+        // over the rise (the channel, the corners, the recurve and the shoulder above it, where the
+        // surface curves most): smaller cells. At the old 13 mm cells of a cello's plate the shoulder's
+        // reflection ran along the cells' edges in steps
+        const near = p.dist(cx0 + big / 2, cz0 + big / 2) < Math.max(0.035 * B, sp.chan[0] * 0.8 + sp.rise + big) * Math.max(1, coarse * 0.5);
         if (near && coarse <= 1) {
           for (let b2 = 0; b2 < fine; b2++) for (let a = 0; a < fine; a++) cell(cx0 + a * small, cz0 + b2 * small, small, i * fine + a, j * fine + b2, 1);
         } else cell(cx0, cz0, big, i * fine, j * fine, fine);
@@ -1641,14 +1884,28 @@ export function buildBowedModel(g: BowedGeom): BowedModel {
     chTop: 0.7 * mm * S ** 0.8,
     neckD: sp.neckDepth[0],
     wNeck: 0.36 * fbW(xn),
+    pegA: sp.rollers?.a,
+    pegDepth: sp.rollers?.depth,
   }, flamedW, M.interior, flamedDark);
   // pegs: two each side, through both cheeks; the strings wind on their shafts. String i (0 = lowest)
   // → its peg, from the nut: the treble side's lower, the bass side's lower, the treble's upper, the bass's
+  // (a bass's machines the same: string i on roller pegK[i], its machine on side pegSide[i])
   const pegK = [3, 1, 0, 2];
   const pegSide = [1, 1, -1, -1];
   const pegEnd: Vec3[] = [];
-  const pegMat = g.id === 'cello' ? M.rosewood : M.fittings;
-  for (let i = 0; i < 4; i++) {
+  const pegMat = standing(g.id) ? M.rosewood : M.fittings;
+  let rollerC: Vec3[] | null = null;
+  if (sp.rollers) {
+    const zOf = (i: number) => (1.5 - i) * sp.spreadN * 1.3;
+    const rollers = sp.rollers.a.map((a, k) => {
+      const i = pegK.indexOf(k);
+      return { a, side: pegSide[i], z: zOf(i), dia: sp.dia[i] };
+    });
+    const mc = buildMachines(mb, head.frame, rollers, sp.rollers.depth, [xn, yNut, 0]);
+    rollerC = mc.centres;
+    for (let i = 0; i < 4; i++) pegEnd.push(mc.departs[pegK[i]]);
+  }
+  for (let i = 0; i < 4 && !sp.rollers; i++) {
     const side = pegSide[i];
     const pk = head.peg(pegK[i]);
     const c = pk.c;
@@ -1690,7 +1947,8 @@ export function buildBowedModel(g: BowedGeom): BowedModel {
   const ub = xb / B;
   const yArchB = yTop(xb, sp.bridgeW * 0.32);
   const yBtop = (z: number) => yArchB + sp.bridgeH - (z * z) / (2 * sp.bridgeR);
-  bridge(mb, g.id, sp, xb, yArchB, (z) => yTop(xb, z));
+  if (g.id === 'bass') bassBridge(mb, xb, sp.bridgeW, sp.bridgeH, sp.bridgeR, yArchB, (z) => yTop(xb, z), M.bridgeMaple);
+  else bridge(mb, g.id, sp, xb, yArchB, (z) => yTop(xb, z));
   void ub;
   // ---- strings' geometry; tailpiece, saddle, end button or endpin, chinrest
   const zN = [0, 1, 2, 3].map((i) => (1.5 - i) * sp.spreadN);
@@ -1710,14 +1968,27 @@ export function buildBowedModel(g: BowedGeom): BowedModel {
       const a = v * Math.PI * 2;
       return [B - 0.006 * S + Math.cos(a) * 0.0035 * S ** 0.6, ys + 0.0012 * S ** 0.6 + Math.max(-0.002, Math.sin(a)) * 0.002 * S ** 0.6, (s - 0.5) * 0.034 * S ** 0.8];
     }, M.fittings, { wrapV: true });
-    for (const sgn of [-1, 1]) tube(mb, [[tpEnd + 0.002 * S, tpY1 + 0.0015 * S, sgn * 0.0035 * S ** 0.7], [B - 0.006 * S, ys + 0.0035 * S ** 0.6, sgn * 0.004 * S ** 0.7], [B + 0.0022 * S, sp.edgeT * 0.4, sgn * 0.003 * S ** 0.7], [B + 0.003 * S, -ribH(B) * 0.5, 0]], 0.0009 * S ** 0.6, 8, M.gut);
+    // (a bass's tailpiece hangs on a steel cable, 3.5 mm, looped round the endpin's socket)
+    const wire = g.id === 'bass';
+    for (const sgn of [-1, 1]) tube(mb, [[tpEnd + 0.002 * S, tpY1 + 0.0015 * S, sgn * 0.0035 * S ** 0.7], [B - 0.006 * S, ys + 0.0035 * S ** 0.6, sgn * 0.004 * S ** 0.7], [B + 0.0022 * S, sp.edgeT * 0.4, sgn * 0.003 * S ** 0.7], [B + 0.003 * S, -ribH(B) * 0.5, 0]], wire ? 1.75 * mm : 0.0009 * S ** 0.6, wire ? 10 : 8, wire ? M.wire : M.gut);
   }
-  if (g.id === 'cello') {
-    // endpin: the socket (ebony, with its collar) and the steel rod (to the floor, set below)
+  if (standing(g.id)) {
+    // endpin: the socket (ebony, with its collar) and the steel rod (to the floor, set below); a bass's
+    // is larger (a 45 mm collar, a 12 mm rod) and has its thumbscrew on the side
     const yc = -ribH(B) / 2;
+    const k = g.id === 'bass' ? 1.25 : 1;
     mb.with(chain(translate(B, yc, 0), rotZ(-Math.PI / 2)), () =>
-      lathe(mb, [[0, -0.003], [0.0175, -0.003], [0.019, 0.004], [0.017, 0.012], [0.0185, 0.016], [0.0185, 0.022], [0.012, 0.028], [0.009, 0.042], [0.0105, 0.044], [0.0105, 0.05], [0, 0.05]], 28, M.fittings),
+      lathe(mb, [[0, -0.003], [0.0175, -0.003], [0.019, 0.004], [0.017, 0.012], [0.0185, 0.016], [0.0185, 0.022], [0.012, 0.028], [0.009, 0.042], [0.0105, 0.044], [0.0105, 0.05], [0, 0.05]].map(([r, y]): [number, number] => [r * k, y * k]), 28, M.fittings),
     );
+    if (g.id === 'bass') {
+      // the thumbscrew through the barrel: a steel stem and a knurled nickel head, on the treble side
+      const xs = B + 0.034 * k;
+      cyl(mb, [xs, yc, -0.008], [xs, yc, -0.022], 2.2 * mm, 2.2 * mm, 12, M.darkSteel);
+      const prof: [number, number][] = [[0.00001, 0], [6.5 * mm, 0], [7.5 * mm, 1 * mm]];
+      for (let q = 1; q < 8; q++) prof.push([q % 2 ? 7.2 * mm : 7.5 * mm, 1 * mm + q * 0.75 * mm]);
+      prof.push([7.5 * mm, 7 * mm], [6.5 * mm, 8 * mm], [0.00001, 8 * mm]);
+      mb.with(chain(translate(xs, yc, -0.021), rotXm(Math.PI / 2)), () => lathe(mb, prof, 24, M.nickelSatin));
+    }
   } else {
     // the end button, and a chinrest on the bass side of the tailpiece
     mb.with(chain(translate(B, -ribH(B) / 2, 0), rotZ(-Math.PI / 2)), () => lathe(mb, [[0, -0.001], [0.0045, -0.001], [0.0052, 0.002], [0.0042, 0.004], [0.0056, 0.0065], [0.0045, 0.0095], [0, 0.0102]], 18, M.fittings));
@@ -1731,7 +2002,8 @@ export function buildBowedModel(g: BowedGeom): BowedModel {
     const te = tailEnd[i];
     const silk = [M.silkGold, M.silk, M.silkGold, M.silk][i];
     const dirT = norm(sub(br, te));
-    tube(mb, [te, add(te, scale(dirT, 0.012 * S ** 0.7))], r * 1.4, 10, silk);
+    // (a bass string's silk runs 5–6 cm out of the tailpiece)
+    tube(mb, [te, add(te, scale(dirT, g.id === 'bass' ? 0.055 : 0.012 * S ** 0.7))], r * 1.4, 10, silk);
   }
   // ---- the bow (along +x from the frog's hair end, stick above the hair at +y)
   const hairLen = g.bowLength;
@@ -1741,10 +2013,9 @@ export function buildBowedModel(g: BowedGeom): BowedModel {
   // ---- placement in the world
   let T: Mat4;
   let floorY: number;
-  if (g.id === 'cello') {
-    // standing on its endpin, leaning back towards the (absent) player
-    const lean = 0.32;
-    const tailY = 0.33;
+  if (standing(g.id)) {
+    // standing on its endpin, leaning back towards the (absent) player (a bass more upright)
+    const [lean, tailY] = sp.stand ?? [0.32, 0.33];
     // local x (scroll → tail) down, local y (the top's normal) towards the front (−z), local z across
     const R0 = new Float32Array([0, -1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 0, 0, 1]);
     T = chain(translate(0, tailY, 0), rotXm(lean), R0, translate(-B, sp.rib / 2, 0));
@@ -1756,10 +2027,11 @@ export function buildBowedModel(g: BowedGeom): BowedModel {
     const a = xform(Tinv, base);
     const b2 = xform(Tinv, add(base, scale(dir, len - 0.03)));
     const tip = xform(Tinv, add(base, scale(dir, len)));
-    cyl(mb, a, b2, 0.0045, 0.0045, 16, M.darkSteel);
+    const kb = g.id === 'bass' ? 1.33 : 1;
+    cyl(mb, a, b2, 0.0045 * kb, 0.0045 * kb, 16, M.darkSteel);
     // the rubber stop on its point
-    cyl(mb, b2, xform(Tinv, add(base, scale(dir, len - 0.004))), 0.011, 0.012, 20, M.rubber);
-    cyl(mb, xform(Tinv, add(base, scale(dir, len - 0.004))), tip, 0.012, 0.009, 20, M.rubber);
+    cyl(mb, b2, xform(Tinv, add(base, scale(dir, len - 0.004))), 0.011 * kb, 0.012 * kb, 20, M.rubber);
+    cyl(mb, xform(Tinv, add(base, scale(dir, len - 0.004))), tip, 0.012 * kb, 0.009 * kb, 20, M.rubber);
   } else {
     // held at playing height on the shoulder, scroll up and to the left, top tilted up to the light
     const h = g.id === 'viola' ? 0.24 : 0.22;
@@ -1785,6 +2057,7 @@ export function buildBowedModel(g: BowedGeom): BowedModel {
     yB,
     tailEnd,
     pegEnd,
+    rollers: rollerC,
     fbY,
     bounds: { c: [c[0], Math.max(c[1], extent * 0.35), c[2]], r: extent * 0.9 + 0.1 },
     floorY,
@@ -1810,7 +2083,7 @@ function lathe2(mb: MeshBuilder, at: Vec3, side: number, prof: [number, number][
 function bridge(mb: MeshBuilder, id: string, sp: Spec, xb: number, yBase: number, yArch: (z: number) => number): void {
   const W = sp.bridgeW;
   const H = sp.bridgeH;
-  const cello = id === 'cello';
+  const cello = standing(id);
   // half outline, from the foot's outer bottom corner up the side, over the top, (z ≥ 0), normalised
   const half: P2[] = cello
     ? [[0.5, 0], [0.5, 0.05], [0.45, 0.12], [0.4, 0.3], [0.38, 0.5], [0.42, 0.6], [0.36, 0.65], [0.41, 0.7], [0.5, 0.8], [0.48, 0.86]]
@@ -1928,7 +2201,8 @@ function tailpiece(mb: MeshBuilder, id: string, sp: Spec, x0: number, x1: number
     return [xf + Math.cos(a) * 0.0018 * S ** 0.6, y0 + th0 + 0.0012 * S ** 0.6 + Math.sin(a) * 0.0016 * S ** 0.6, (s - 0.5) * wTop * 0.86];
   }, M.boxwood, { wrapV: true });
   for (const e of ends) cyl(mb, [e[0], e[1] - 0.0045 * S ** 0.7, e[2]], [e[0], e[1] + 0.0004, e[2]], 0.0011 * S ** 0.6, 0.0011 * S ** 0.6, 10, M.hole);
-  // a fine tuner on the highest string: lever, screw and its knurled head (nickel)
+  // a fine tuner on the highest string: lever, screw and its knurled head (nickel); a bass has none
+  if (id === 'bass') return;
   const e = ends[3];
   const sc = S ** 0.55;
   // (satin: a polished head facing the softbox bloomed into a white dot)
@@ -1942,7 +2216,6 @@ function tailpiece(mb: MeshBuilder, id: string, sp: Spec, x0: number, x1: number
     prof.push([rh, hh - rh * 0.3], [rh * 0.7, hh], [0.00001, hh + rh * 0.12]);
     mb.with(translate(e[0] + 0.011 * sc, e[1] + 0.0075 * sc, e[2]), () => lathe(mb, prof, 20, M.nickelSatin));
   }
-  void id;
 }
 
 /** a side-mounted chinrest over the lower bout's edge on the bass side, beside the tailpiece (the shape
@@ -2078,7 +2351,9 @@ function chinrest(mb: MeshBuilder, sp: Spec, pl: Plate, yTop: (x: number, z: num
 
 /** the bow: stick (octagonal, cambered), head and its plate, hair, frog, winding, leather, button */
 function buildBow(bm: MeshBuilder, sp: Spec, hairLen: number): void {
-  const S2 = hairLen / 0.65;
+  // (a French bass bow: its frog, head and the stick's rise over the hair larger than the cello's;
+  // the hair its own length)
+  const S2 = (hairLen / 0.65) * (sp.bowK ?? 1);
   const hh = 0.0006;
   const hw = sp.hairW;
   // the hair: a flat ribbon from the frog's ferrule to the head
@@ -2201,11 +2476,6 @@ function invertRigid(m: Mat4): Mat4 {
   return r;
 }
 
-const C = {
-  verm: (a: number) => ink(INK.vermilion, a),
-  amber: (a: number) => ink(INK.amber, a),
-};
-
 export function poseBowed(b: Batch, bm: BowedModel, fr: VisualFrame | null, str: { of(v: number): number }): void {
   const { T, sp } = bm;
   for (const m of bm.meshes) b.mesh(m, T);
@@ -2214,7 +2484,9 @@ export function poseBowed(b: Batch, bm: BowedModel, fr: VisualFrame | null, str:
   const strs = fr?.strings;
   const focus = fr?.focus ?? null;
   const bowedIdx = strs ? strs.findIndex((s) => s.bowing) : -1;
-  // strings: their glow while they sound; the stopping point; the bowed one's shape
+  // strings: their glow while they sound; the stopping point; the bowed one's shape (the lines' inks and
+  // weights are the room's: a world's `bowed`)
+  const li = world().bowed;
   let mx = 0;
   if (focus) for (const s of focus.shapes) for (let i = 0; i < s.length; i++) mx = Math.max(mx, Math.abs(s[i]));
   const sc = str.of(mx);
@@ -2238,15 +2510,15 @@ export function poseBowed(b: Batch, bm: BowedModel, fr: VisualFrame | null, str:
     b.wire([W(bm.pegEnd[i]), W(at(i, bm.xn)), W(br), W(bm.tailEnd[i])], col, sp.dia[i]);
     const stopFrac = s ? (s.stopNow ?? s.stop) : 1;
     const xs = bm.xb - stopFrac * bm.L;
-    if (l > 0.03) b.line([W(at(i, Math.max(bm.xn, xs))), W(br)], s?.bowing ? C.verm(0.18 + 0.45 * l) : C.amber(0.12 + 0.4 * l), 1.4);
+    if (l > 0.03) b.line([W(at(i, Math.max(bm.xn, xs))), W(br)], s?.bowing ? ink(li.sound, li.bowing[0] + li.bowing[1] * l) : ink(li.ring, li.ringing[0] + li.ringing[1] * l), 1.4);
     // the stopping point: a glowing bar on the fingerboard under the string
     if (s && s.stop < 0.999 && s.level > 0.002) {
       const y = bm.fbY(xs) + 0.0006;
       const zc = at(i, xs)[2];
       const half = sp.spreadN * 0.75;
-      b.line([W([xs, y, zc - half * 1.6]), W([xs, y, zc + half * 1.6])], C.amber(0.24), 14);
-      b.line([W([xs, y, zc - half]), W([xs, y, zc + half])], C.amber(0.9), 6);
-      b.line([W([xs, y, zc]), W(at(i, xs))], C.amber(0.7), 2.5);
+      b.line([W([xs, y, zc - half * 1.6]), W([xs, y, zc + half * 1.6])], ink(li.ring, li.stop[0][0]), li.stop[0][1]);
+      b.line([W([xs, y, zc - half]), W([xs, y, zc + half])], ink(li.ring, li.stop[1][0]), li.stop[1][1]);
+      b.line([W([xs, y, zc]), W(at(i, xs))], ink(li.ring, li.stop[2][0]), li.stop[2][1]);
     }
     // the bowed string, moving in the bowing direction between the stop and the bridge
     if (focus && i === bowedIdx && focus.shapes[0]) {
@@ -2259,7 +2531,7 @@ export function poseBowed(b: Batch, bm: BowedModel, fr: VisualFrame | null, str:
         const d = (sh[k] / sc) * 0.008 * (sp.body / 0.356);
         line.push(W(add(p, scale(dirL, d))));
       }
-      b.line(line, C.verm(0.85), 1.8);
+      b.line(line, ink(li.sound, li.shape), 1.8);
     }
   }
   // the bow: hair on the bowed string at its contact point, at the hair position along the bow
@@ -2279,18 +2551,42 @@ export function poseBowed(b: Batch, bm: BowedModel, fr: VisualFrame | null, str:
     bp.contact = add(bp.contact, scale(sub(contact, bp.contact), k));
     bp.t = now;
   }
-  const ax = bp.dir;
-  const ay = norm(sub(bp.up, scale(ax, ax[0] * bp.up[0] + ax[1] * bp.up[1] + ax[2] * bp.up[2])));
-  const az = cross(ax, ay);
-  const origin = sub(add(bp.contact, scale(ay, 0.0012)), scale(ax, pos * bm.hairLen));
-  const Bm = new Float32Array([ax[0], ax[1], ax[2], 0, ay[0], ay[1], ay[2], 0, az[0], az[1], az[2], 0, origin[0], origin[1], origin[2], 1]);
+  /** the bow's frame: the hair along `dir`, the point `along` it (0 the frog … 1 the tip) over `contact`,
+   *  `off` m clear of the string (the hair's own thickness when it plays) */
+  const bowFrame = (dir: Vec3, up: Vec3, contact: Vec3, along: number, off = 0.0012) => {
+    const ax = dir;
+    const ay = norm(sub(up, scale(ax, ax[0] * up[0] + ax[1] * up[1] + ax[2] * up[2])));
+    const az = cross(ax, ay);
+    const origin = sub(add(contact, scale(ay, off)), scale(ax, along * bm.hairLen));
+    return { ax, origin, m: new Float32Array([ax[0], ax[1], ax[2], 0, ay[0], ay[1], ay[2], 0, az[0], az[1], az[2], 0, origin[0], origin[1], origin[2], 1]) };
+  };
+  // In a rest the bow is off the string (the engine says how far: bowed.ts BOW_AIR): straight up from
+  // the strings, by a height that goes with the instrument (a violin’s 5 cm, a bass’s 10), and the frog's
+  // end a little higher than the tip's, as the hand that lifts it is at the frog
+  const lift = bow?.lift ?? 0;
+  const size = sp.body / 0.356;
+  const high = lift * (0.05 + 0.025 * (size - 1));
+  const tipDown = lift * 0.03;
+  const dirA = tipDown ? norm(sub(bp.dir, scale(bp.up, tipDown))) : bp.dir;
+  const { ax, origin, m: Bm } = bowFrame(dirA, bp.up, bp.contact, pos, 0.0012 + high);
   const bowM = mul(T, Bm);
   bm.bowLine = { a: W(origin), b: W(add(origin, scale(ax, bm.hairLen))), pos };
   b.mesh(bm.bow, bowM, bow?.changing ? [0.95, 0.65, 0.27, 0.3] : null);
+  if (b.wantFit) {
+    // Framed with the bow lying across the second string at the middle of its hair (where it rests
+    // until the first note), wherever a stroke has carried it since: the picture is the same whenever
+    // the instrument is asked for. At a stroke's ends the bow runs out of a narrow picture.
+    if (!bm.bowFit) {
+      const d1 = norm([0, -bm.zB[1] / sp.bridgeR, 1]);
+      bm.bowFit = { mesh: bm.bow, m: mul(T, bowFrame(d1, norm(cross(d1, [1, 0, 0])), at(1, bm.xb - 0.1 * bm.L), 0.5).m) };
+    }
+    b.noFit.add(bm.bow);
+    b.fitAlso.push(bm.bowFit);
+  }
   if (bow && bowedIdx >= 0) {
     const c = W(contact);
     const n = norm(xdir(T, upL));
-    b.line([sub(c, scale(n, 0.002)), add(c, scale(n, 0.004))], C.verm(0.85), 5);
+    b.line([sub(c, scale(n, 0.002)), add(c, scale(n, 0.004))], ink(li.sound, 0.85), 5);
   }
 }
 

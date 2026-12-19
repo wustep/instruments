@@ -2,7 +2,7 @@
 // twelve sympathetic strings. One choir is heard alone with the weave at its end (and the swell
 // at 1/√2: the effort it has with the weave in the middle).
 import { describe, expect, it } from 'vitest';
-import { VoluteCore, createCore, renderInstrument, voluteCeleste, voluteGeometry, VOLUTE_HI, VOLUTE_LO } from '../src/core/index.ts';
+import { VoluteCore, createCore, renderInstrument, voluteCeleste, voluteGeometry, CC_DYNAMICS, CC_REST, CC_VOLUTE_SWELL, CC_VOLUTE_WEAVE, VOLUTE_HI, VOLUTE_LO } from '../src/core/index.ts';
 import { analyzeSustained, peakIn, spectrum } from '../src/analysis/index.ts';
 
 const FS = 48000;
@@ -90,6 +90,14 @@ describe('volute: three choirs from one key', () => {
     expect(rmsDb(play(ev(1, 1), 1.6, STRINGS).x, 1.2, 1.6)).toBeGreaterThan(rmsDb(play(ev(1, 0), 1.6, STRINGS).x, 1.2, 1.6) + 4);
     const toPipes = play(ev(74, 1), 1.8, STRINGS);
     expect((toPipes.core.getVisual() as { volute: { weave: number } }).volute.weave).toBeGreaterThan(0.99);
+  });
+  it('a file’s dynamics (CC_DYNAMICS, velocity steps) leave the choirs alone; its wheel let go (CC_REST) is the wheel at rest', () => {
+    const ev = (cc: number, v: number): Ev[] => [on(60), { time: 0.8, event: { type: 'control', cc, value: v } }];
+    // (the stage's own controllers are not the file's)
+    expect(new Set([CC_DYNAMICS, CC_VOLUTE_SWELL, CC_VOLUTE_WEAVE]).size).toBe(3);
+    const still = rmsDb(play([on(60)], 1.6, STRINGS).x, 1.2, 1.6);
+    for (const dyn of [-24, 24]) expect(Math.abs(rmsDb(play(ev(CC_DYNAMICS, dyn), 1.6, STRINGS).x, 1.2, 1.6) - still)).toBeLessThan(0.1);
+    expect(Math.abs(rmsDb(play(ev(1, CC_REST), 1.6, STRINGS).x, 1.2, 1.6) - still)).toBeLessThan(0.1);
   });
 });
 

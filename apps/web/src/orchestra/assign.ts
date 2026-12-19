@@ -1,6 +1,6 @@
 // Which instrument plays which line of a MIDI file. Pure (no DOM, no audio), so it is tested fast.
 //
-// A voice is one of the seven instruments on the stage. Keyboard voices (the grand, the upright) take
+// A voice is one of the twelve instruments on the stage. Keyboard voices (the grand, the upright) take
 // any number of lines on one instrument (two hands, a continuo); every other line gets an instrument
 // of its own (violin I and violin II are two violins), until the stage is full, when the busiest
 // lines keep theirs and the rest join a like instrument (a section: the bowed strings play double
@@ -11,19 +11,19 @@
 // the stage more than once (two cellos, two grands), each its own engine. Auto-assignment never
 // doubles a line; doubling is done by hand (setRoute, addPart, setPartLines).
 //
-// Auto-assignment, per line: its name (track or instrument name: "Violin I", "violoncello"), else
-// its General MIDI program, else its range and polyphony. A line that its instrument cannot play
-// (chords on a flute, a part below the cello) is moved by whole octaves into range, or goes to the
-// piano. With a lineup chosen by hand, the lines are matched to it by register instead: the highest
+// Auto-assignment, per line: its name (track or instrument name: "Violin I", "violoncello",
+// "Contrabass"), else its General MIDI program, else its range and polyphony. A line that its
+// instrument cannot play (chords on a flute) is moved by whole octaves into range, or goes to the
+// piano; a line that goes below the cello's C is a bass line (the double bass is a candidate for it). With a lineup chosen by hand, the lines are matched to it by register instead: the highest
 // line to the highest instrument, and so on down.
 
-export type Voice = 'grand' | 'upright' | 'violin' | 'viola' | 'cello' | 'flute' | 'trumpet' | 'volute';
-export const VOICES: Voice[] = ['grand', 'upright', 'violin', 'viola', 'cello', 'flute', 'trumpet', 'volute'];
+export type Voice = 'grand' | 'upright' | 'violin' | 'viola' | 'cello' | 'bass' | 'harp' | 'flute' | 'oboe' | 'clarinet' | 'bassoon' | 'horn' | 'trumpet' | 'trombone' | 'tuba' | 'timpani' | 'glockenspiel' | 'volute';
+export const VOICES: Voice[] = ['grand', 'upright', 'violin', 'viola', 'cello', 'bass', 'harp', 'flute', 'oboe', 'clarinet', 'bassoon', 'horn', 'trumpet', 'trombone', 'tuba', 'timpani', 'glockenspiel', 'volute'];
 
 export interface VoiceInfo {
   label: string;
   /** the engine's instrument and (pianos) preset */
-  instrument: 'piano' | 'violin' | 'viola' | 'cello' | 'flute' | 'trumpet' | 'volute';
+  instrument: 'piano' | 'violin' | 'viola' | 'cello' | 'bass' | 'harp' | 'flute' | 'oboe' | 'clarinet' | 'bassoon' | 'horn' | 'trumpet' | 'trombone' | 'tuba' | 'timpani' | 'glockenspiel' | 'volute';
   preset?: 'grand' | 'upright';
   /** playable range (MIDI notes) and where the instrument sings best */
   lo: number;
@@ -34,22 +34,86 @@ export interface VoiceInfo {
   poly: number;
 }
 // ranges: the engine's (packages/engine/src/core/instrument.ts INSTRUMENT_INFO); centres: the
-// middle of each instrument's usual written range (violin G3–A6, viola C3–E6, cello C2–A5, flute
-// C4–C7, trumpet F#3–D6), where a part for it mostly lies
+// middle of each instrument's usual written range (violin G3–A6, viola C3–E6, cello C2–A5, double
+// bass E1–G3 sounding, flute C4–C7, oboe B♭3–G6 (in C: written as it sounds), B♭ clarinet D3–B♭6 sounding
+// (its parts mostly G3–C6), bassoon B♭1–E5 (in C, bass and tenor clef; its parts mostly C2–G4), horn in F
+// B♭1–F5 sounding (written F2–C6, a fifth higher; its parts mostly written C4–G5: sounding F3–C5, and a
+// classical part for a horn crooked lower, in E♭ or D, sounds lower still), trumpet F#3–D6), the timpani
+// C2–A3 (a set of four pedal drums; a classical pair is tuned to the tonic and the dominant, F2–D3, so its
+// parts mostly lie G2–D3; two mallets: two drums at once), the trombone C1–G5 (one model in three sizes: the
+// bass trombone's pedal C1 to the alto's G5; a tenor's parts mostly lie E2–G4, centre F3; each seat takes the
+// size its lines need, tromboneSizeOf), the tuba C1–F4 (the contrabass tuba in C, written at pitch; its parts
+// mostly lie F1–F3, centre F2: an octave under the trombones it sits beside), where a part for it mostly lies
 export const VOICE_INFO: Record<Voice, VoiceInfo> = {
   grand: { label: 'grand piano', instrument: 'piano', preset: 'grand', lo: 21, hi: 108, centre: 60, poly: 88 },
   upright: { label: 'upright piano', instrument: 'piano', preset: 'upright', lo: 21, hi: 108, centre: 60, poly: 88 },
   violin: { label: 'violin', instrument: 'violin', lo: 55, hi: 100, centre: 74, poly: 4 },
   viola: { label: 'viola', instrument: 'viola', lo: 48, hi: 88, centre: 63, poly: 4 },
   cello: { label: 'cello', instrument: 'cello', lo: 36, hi: 81, centre: 52, poly: 4 },
+  bass: { label: 'double bass', instrument: 'bass', lo: 28, hi: 67, centre: 40, poly: 4 },
+  harp: { label: 'harp', instrument: 'harp', lo: 24, hi: 103, centre: 64, poly: 47 },
   flute: { label: 'flute', instrument: 'flute', lo: 60, hi: 96, centre: 79, poly: 1 },
+  oboe: { label: 'oboe', instrument: 'oboe', lo: 58, hi: 93, centre: 74, poly: 1 },
+  clarinet: { label: 'clarinet', instrument: 'clarinet', lo: 50, hi: 94, centre: 70, poly: 1 },
+  bassoon: { label: 'bassoon', instrument: 'bassoon', lo: 34, hi: 76, centre: 50, poly: 1 },
+  horn: { label: 'horn', instrument: 'horn', lo: 34, hi: 77, centre: 60, poly: 1 },
   trumpet: { label: 'trumpet', instrument: 'trumpet', lo: 52, hi: 86, centre: 68, poly: 1 },
+  trombone: { label: 'trombone', instrument: 'trombone', lo: 24, hi: 79, centre: 53, poly: 1 },
+  tuba: { label: 'tuba', instrument: 'tuba', lo: 24, hi: 65, centre: 41, poly: 1 },
+  timpani: { label: 'timpani', instrument: 'timpani', lo: 36, hi: 57, centre: 46, poly: 2 },
+  glockenspiel: { label: 'glockenspiel', instrument: 'glockenspiel', lo: 79, hi: 108, centre: 93, poly: 30 },
   // (never chosen for a line by itself: no file is written for it; put on the stage by hand, or named)
   volute: { label: 'volute', instrument: 'volute', lo: 36, hi: 84, centre: 60, poly: 10 },
 };
-/** holds chords without being a keyboard (the volute): live keys all go to it, as to a piano */
-export const isChordal = (v: Voice): boolean => isKeyboard(v) || VOICE_INFO[v].poly > 4;
 export const isKeyboard = (v: Voice): boolean => v === 'grand' || v === 'upright';
+/** holds chords without being a keyboard (the volute): never busy when the keys are split, as a piano is */
+export const isChordal = (v: Voice): boolean => isKeyboard(v) || v === 'volute';
+/** one player takes every line of the voice: a piano's staves, a harp's two hands (often two tracks), a
+ *  volute's */
+export const takesAll = (v: Voice): boolean => isKeyboard(v) || v === 'harp' || v === 'volute';
+/** a bowed instrument: a line may join another's as a section's desk */
+const isBowed = (v: Voice): boolean => VOICE_INFO[v].poly === 4;
+
+/** what each instrument costs the audio thread, per cent of one core's real time at 48 kHz (an M-series
+ *  Mac, offline: scripts/stage-cost.ts, the busier of its own piece and idle, rounded up; a piano with 32
+ *  voices, as two on the stage have): what decides how many instruments a piece or an address may seat
+ *  (fitLineup). The volute's was measured on a slower machine, every voice 1.3 × its figure here: 2.42 on its
+ *  hymn, the violin 2.64; scaled, 1.9 */
+export const VOICE_COST: Record<Voice, number> = { grand: 16, upright: 17, violin: 2, viola: 2, cello: 2.6, bass: 2.9, harp: 3.7, flute: 1.3, oboe: 1.3, clarinet: 1.3, bassoon: 1.3, horn: 1.2, trumpet: 1.2, trombone: 1.8, tuba: 1.2, timpani: 2, glockenspiel: 1.3, volute: 1.9 };
+/** a lineup's cost (VOICE_COST summed) */
+export const lineupCost = (lineup: Voice[]): number => lineup.reduce((s, v) => s + (VOICE_COST[v] ?? 0), 0);
+/** the heaviest lineup of `n` instruments the stage was sized for by count: two pianos (the most it takes)
+ *  and double basses, the heaviest of the others when it was measured on the devices. (A harp left to ring
+ *  costs more than a bass: it is counted at its own cost, and does not raise what the stage may hold.) */
+export const heaviestCost = (n: number): number => {
+  const kb = Math.max(...VOICES.filter(isKeyboard).map((v) => VOICE_COST[v]));
+  return Math.min(2, n) * kb + Math.max(0, n - 2) * VOICE_COST.bass;
+};
+/** the most seats an Orchestra has (an address is read for no more: address.ts) */
+export const MAX_SEATS = 24;
+/**
+ * The seats of a lineup the stage takes, in order: any lineup of up to `cap` instruments (ensemble.ts
+ * stageCap), and a longer one as far as it costs no more than the heaviest of `cap` (heaviestCost): an
+ * orchestra of winds and strings seats twenty where two pianos and six double basses were the most. The
+ * same for a piece, an address and a lineup made by hand, so what is made by hand reopens from its address.
+ */
+export function fitLineup(lineup: Voice[], cap: number): Voice[] {
+  if (lineup.length <= cap) return lineup;
+  const budget = heaviestCost(cap);
+  let sum = 0;
+  let n = 0;
+  while (n < lineup.length && n < MAX_SEATS && sum + VOICE_COST[lineup[n]] <= budget + 1e-9) sum += VOICE_COST[lineup[n++]];
+  return lineup.slice(0, Math.max(cap, n));
+}
+/** does the stage take the whole of this lineup (fitLineup keeps every seat)? */
+export const fitsStage = (lineup: Voice[], cap: number): boolean => lineup.length <= MAX_SEATS && fitLineup(lineup, cap).length === lineup.length;
+/** may a lineup become another by hand? Always when it seats no more and costs no more (taking an
+ *  instrument off, a flute for an oboe); else only when the stage takes the new one (fitsStage) */
+export const mayBecome = (from: Voice[], to: Voice[], cap: number): boolean => (to.length <= from.length && lineupCost(to) <= lineupCost(from) + 1e-9) || fitsStage(to, cap);
+
+/** the score's order (woodwinds, brass, timpani, strings, then the keyboards): a new instrument's place in
+ *  a lineup, and the order of a lineup picked by hand (the seats from the audience's left) */
+export const SCORE_ORDER: Voice[] = ['flute', 'oboe', 'clarinet', 'bassoon', 'horn', 'trumpet', 'trombone', 'tuba', 'timpani', 'glockenspiel', 'harp', 'violin', 'viola', 'cello', 'bass', 'grand', 'upright', 'volute'];
 
 /** what assignment needs to know of a line (midi-file.ts MidiLine) */
 export interface LineInfo {
@@ -61,6 +125,13 @@ export interface LineInfo {
   hi: number;
   median: number;
   poly: number;
+  /** the range of all but the outermost 2 % of its notes, when known (midi-file.ts MidiLine.core): a part's
+   *  rare extremes (a horn's pedal notes) do not decide its instrument or its octave; they fold by octaves
+   *  into the instrument's compass as they play (placeNote) */
+  core?: [number, number];
+  /** notes per pitch class (C = 0 … B = 11), when known (midi-file.ts MidiLine.pcs): a transposing part
+   *  typed at its written pitch is told from one at its sounding pitch by it (concertShift) */
+  pcs?: number[];
 }
 
 /** one place a line goes: a part (instrument) that plays it and the octaves it is moved by there
@@ -81,45 +152,200 @@ export interface Plan {
 }
 
 // ---------------------------------------------------------------- hints
-/** an instrument named in the track: Italian, German, French and English names, and abbreviations */
+/** an instrument named in the track: Italian, German, French, Spanish and English names, and
+ *  abbreviations. The double bass: contrabass, double bass, contrebasse, Kontrabass, contrabbasso,
+ *  contrabajo, violone, "Cb.", "Kb.", "D.B.", and a plain "bass"/"basso"/"basse"/"bassi" (a string
+ *  orchestra's bass line; a bass guitar's too) and the contrabassoon (the lowest line);
+ *  the cello keeps "Violoncello" and a continuo, and a bass clarinet, bass trombone, bass tuba or bass drum
+ *  is not a bass. The contrabassoon is the double bass's until it has an instrument of its own. */
 export function voiceFromName(s: string): Voice | null {
   const t = s.toLowerCase();
   if (!t.trim()) return null;
+  // the volute: only by its name (no file of the past asks for it)
   if (/volute/.test(t)) return 'volute';
-  if (/upright|honky/.test(t)) return 'upright';
-  if (/cello|violoncell|violincell|\bvc\.?\b|\bvlc\b|contrabass|double ?bass|\bbass(o|e)?\b|violone|kontrabass|bassoon|fagott|tuba/.test(t)) return 'cello';
+  if (/contra-?bassoon|kontrafagott|contrafagotto|contrebasson/.test(t)) return 'bass';
+  if (/upright(?! ?bass)|honky/.test(t)) return 'upright';
+  // the timpani: timpani/timpano, kettledrum(s), Pauke(n), timbales (French, Spanish), timballes, "Timp.",
+  // "Timb.", "Tmp.", "Pk." (a score's "Percussion (Timpani)" too; a plain "Percussion" or a drum kit is not
+  // a timpani part)
+  if (/timpan|kettle ?drum|\bpauken?\b|timbales|timballes|\btimp\.?(?![a-z])|\btimb\.?(?![a-z])|\btmp\.?(?![a-z])|\bpk\.(?![a-z])/.test(t)) return 'timpani';
+  // the bassoon: bassoon(s), fagotto/-i, Fagott, basson(s), fagot (Spanish), bajón, "Bn.", "Bsn.", "Fg.",
+  // "Fag." (the contrabassoon is caught above: it is not this instrument)
+  if (/bassoon|fagott|\bfagot\b|\bbassons?\b|baj[oó]n|\bbsns?\.?(?![a-z])|\bbns?\.?(?![a-z])|\bfg\.?(?![a-z])|\bfag\.?(?![a-z])/.test(t)) return 'bassoon';
+  // the horn: horn(s), French horn, Waldhorn, Hörner, corno/corni, cor(s) (cor d'harmonie, cor en fa),
+  // trompa(s), the mellophone, "Hn.", "Hns", "Hr.", in any key ("Horn in F", "Corno in Es", "Corni in B
+  // basso", "Horn in B♭ alto": before the double bass's "basso" and the viola's "alto"). Its namesakes are
+  // not: the English horn (cor anglais, corno inglese: the oboe's), the basset horn (corno di bassetto: the
+  // clarinet's), the flugelhorn and the post horn (small trumpets), the cornet and cornetto
+  if (
+    /horn|h[oö]rner|hoerner|\bcorn[oi]\b|\bcors?\b|\btrompas?\b|mellophon|\bhns?\.?(?![a-z])|\bhrs?\.?(?![a-z])/.test(t) &&
+    !/english|englisch|anglais|inglese|basset|fl[uü]gel|post ?horn/.test(t)
+  )
+    return 'horn';
+  // the trombone: trombone(s), tromboni, trombón, Posaune(n), the sackbut (saqueboute), "Tbn.", "Tbns", "Trb.",
+  // "Tromb.", "Pos.", and its sizes (alto, tenor, bass trombone; Alt-, Tenor-, Bassposaune: before the double
+  // bass's "bass" and the viola's "alto"). The tromba is the trumpet's
+  if (/trombon|posaun|sackbut|saqueboute|\btbns?\.?(?![a-z])|\btrbs?\.?(?![a-z])|\btromb\.?(?![a-z])|\bpos\.(?![a-z])/.test(t)) return 'trombone';
+  // the tuba: tuba(s), Tuben, the bass and contrabass tuba (Basstuba, Kontrabasstuba: before the double
+  // bass's "bass" and "contrabass"), "Tba.", "Tb." after a trombone's "Tbn." has been taken, and its kin, played
+  // on it today or of its family: the sousaphone, the helicon, the bombardon, the ophicleide, the cimbasso,
+  // the euphonium and the tenor tuba (a tuba's part when it lies in a tuba's range). The Wagner tuba is a
+  // horn player's (the horn's rule has no "tuba": named here)
+  if (/wagner ?-?tub/.test(t)) return 'horn';
+  if (/\btub(a|as|en)\b|[a-z]tuba\b|\btbas?\.?(?![a-z])|\btb\.(?![a-z])|sousaphon|helicon|bombardon|o(ph|f)icleide|cimbasso|euphoni|eufoni/.test(t)) return 'tuba';
+  if (/cello|violoncell|violincell|\bvc\.?\b|\bvlc\b|continuo/.test(t)) return 'cello';
+  if (
+    /contra-? ?b?bass|contrebasse|kontrabass|contrabajo|double ?bass|upright ?bass|string ?bass|acoustic ?bass|violone|\bcb\.?(?![a-z])|\bcbs\b|\bkb\.?(?![a-z])|\bd\. ?b\.|\bbass(o|e|i|es)?\b/.test(t) &&
+    !/clarinet|klarinett|clarinette|trombone|posaune|drum/.test(t)
+  )
+    return 'bass';
   if (/viola|\bvla?\.?\b|bratsche|\balto\b/.test(t) && !/viola da gamba/.test(t)) return 'viola';
   if (/viol|vln|fiddle|geige|violon\b/.test(t)) return 'violin';
-  if (/flute|flauto|fl[oö]te|flûte|piccolo|recorder|\bfl\.?\b|oboe|hautbois|clarinet|klarinette|clarinette|\bob\.?\b|\bcl\.?\b|sax/.test(t)) return 'flute';
-  if (/trumpet|tromba|trompete|trompette|cornet|horn|corno|trombone|posaune|brass|\btpt?\.?\b/.test(t)) return 'trumpet';
-  if (/piano|klavier|cembalo|harpsichord|clavecin|keyboard|organ|orgel|continuo|clavichord|celesta|harp|guitar|lute/.test(t)) return 'grand';
+  // the oboe: oboe, oboi, hautbois, Hoboe/Oboe, oboe d'amore, "Ob.", and the cor anglais (English horn,
+  // corno inglese, Englischhorn: the alto oboe, a fifth lower, moved by octaves into the oboe's range)
+  if (/\boboe|\boboi\b|hautbois|hoboe|\bob\.?(?![a-z])|\bobs?\b|cor anglais|english ?horn|corno inglese|englisch ?horn/.test(t)) return 'oboe';
+  // the clarinet: clarinet(s), clarinetto/-i, Klarinette, clarinette, "Cl.", "Clar.", "Kl.", and its kin (the
+  // bass clarinet, the basset horn, the chalumeau: moved by octaves into the B♭ clarinet's range)
+  if (/clarinet|klarinett|\bcl\.?(?![a-z])|\bcls\b|\bclar\.?(?![a-z])|\bkl\.?(?![a-z])|basset|chalumeau/.test(t)) return 'clarinet';
+  // (the Flügelhorn's "fl" before an umlaut would read as the flute's abbreviation)
+  if (/fl[uü]gel|post ?horn/.test(t)) return 'trumpet';
+  if (/flute|flauto|fl[oö]te|flûte|piccolo|recorder|\bfl\.?\b|sax/.test(t)) return 'flute';
+  if (/trumpet|tromba|trompete|trompette|cornet|brass|\btpt?\.?\b/.test(t)) return 'trumpet';
+  // the glockenspiel: Glockenspiel, Glock., Glsp., orchestra bells, campanelli, jeu de timbres (tubular bells
+  // and a celesta are not it)
+  if (/glockenspiel|\bglock\.?(?![a-z])|\bglsp\.?(?![a-z])|\borch(estral?|\.)? ?bells\b|campanelli|jeu de timbres/.test(t)) return 'glockenspiel';
+  // the harp: harp(s), Harfe(n), arpa/arpe, harpe(s), "Hp.", "Hrp." (the harpsichord is a keyboard's: below)
+  if (/\bharps?\b|\bharfen?\b|\barp[ae]\b|\bharpes?\b|\bhp\.(?![a-z])|\bhrp\.?(?![a-z])/.test(t)) return 'harp';
+  if (/piano|klavier|cembalo|harpsichord|clavecin|keyboard|organ|orgel|continuo|clavichord|celesta|guitar|lute/.test(t)) return 'grand';
   return null;
 }
 
 /** General MIDI program families (0…127) */
 export function voiceFromProgram(p: number): Voice | null {
   if (p < 0) return null;
+  if (p === 9) return 'glockenspiel'; // General MIDI 10
   if (p <= 31) return 'grand'; // pianos, chromatic percussion, organs, guitars
-  if (p <= 39) return 'cello'; // basses
+  if (p <= 39) return 'bass'; // basses: acoustic (32), electric, fretless, slap, synth
   if (p === 40 || p === 44 || p === 45) return 'violin'; // violin, tremolo and pizzicato strings
   if (p === 41) return 'viola';
-  if (p === 42 || p === 43) return 'cello';
-  if (p === 46) return 'grand'; // harp
-  if (p <= 55) return null; // timpani, string and voice ensembles: by range
+  if (p === 42) return 'cello';
+  if (p === 43) return 'bass'; // contrabass
+  if (p === 46) return 'harp'; // orchestral harp (General MIDI 47)
+  if (p === 47) return 'timpani';
+  if (p <= 55) return null; // string and voice ensembles: by range
+  if (p === 57) return 'trombone';
+  if (p === 58) return 'tuba';
+  if (p === 60) return 'horn'; // French horn
   if (p <= 63) return 'trumpet'; // brass
+  if (p === 68 || p === 69) return 'oboe'; // oboe, English horn
+  if (p === 70) return 'bassoon';
+  if (p === 71) return 'clarinet';
   if (p <= 79) return 'flute'; // reeds and pipes
   return null;
 }
 
+// ---------------------------------------------------------------- transposing parts
+// A MIDI file's notes are normally its sounding pitches (a notation program writes a horn in F's part a
+// fifth above the sound, and its MIDI at the sound: LilyPond's \transposition, Mutopia's files, MuseScore,
+// Sibelius), so a transposing part plays as the file has it. But a part typed into a file as it is read
+// (the trumpet in Mutopia's Réjouissance, a tone above the organ) would sound a fifth too high on a horn.
+// Its name says what it was written for ("Horn in F", "Corni in Es", "Clarinetto in B", "Cor en Fa",
+// "Tromba in D"; a horn named without a key is in F, the usual horn), and its notes say which it is: a part
+// at its written pitch is in another key than the rest of the file, and moved to its sounding pitch it is
+// in theirs (a natural horn's part in E♭ is written in C: its Cs, Es and Gs are the file's E♭s, Gs and
+// B♭s). So the move is made only when the line's pitch classes match the other lines' clearly better once
+// moved (concertShift).
+
+const LETTER: Record<string, number> = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 10, h: 11 };
+const SOLFEGE: Record<string, number> = { do: 0, ut: 0, re: 2, ré: 2, mi: 4, fa: 5, sol: 7, la: 9, si: 11 };
+/** the key a part's name says it is written in ("in F", "in E♭", "in Es", "in B", "in H", "en Fa", "in
+ *  Mi♭", "in B flat"), its pitch class (C = 0), or null. "B" alone is B♭ (German, as transposing parts are
+ *  named in scores: "Klarinette in B", "Corni in B basso"); B natural is "H" or "Si" */
+export function keyOfName(s: string): number | null {
+  const t = s.toLowerCase();
+  const m = /(?:^|[^a-z])(?:in|en)\s+(do|ut|ré|re|mi|fa|sol|la|si|[a-h])(\s*(?:♭|b|-?\s?flat|es|s|bemolle|bémol|♯|#|-?\s?sharp|is|diesis|dièse))?(?![a-z])/.exec(t);
+  if (!m) return null;
+  const name = m[1];
+  const acc = (m[2] ?? '').trim();
+  let pc = name.length > 1 ? SOLFEGE[name] : LETTER[name];
+  if (pc === undefined) return null;
+  // (an English "B" with an accidental is B: "B♭" B♭, not A)
+  if (name === 'b' && acc) pc = 11;
+  if (/^(♭|b|-?\s?flat|es|s|bemolle|bémol)$/.test(acc)) pc -= 1;
+  else if (/^(♯|#|-?\s?sharp|is|diesis|dièse)$/.test(acc)) pc += 1;
+  return (pc + 12) % 12;
+}
+
+/** semitones from a part's written pitch to its sounding pitch, from its name: a horn in X sounds X below
+ *  the written C (in F a fifth down, in E♭ a major sixth); the other instruments the nearer way (a clarinet
+ *  in B♭ a tone down, in A a minor third down, in E♭ a minor third up; a trumpet in D a tone up). Octaves
+ *  are the line's fit to its instrument's (fitShift). A horn named without a key is in F; another
+ *  instrument named without one, as it sounds (0) */
+export function transpositionOf(l: Pick<LineInfo, 'name' | 'instrument'>): number {
+  const v = voiceFromName(l.name) ?? voiceFromName(l.instrument);
+  const key = keyOfName(l.name) ?? keyOfName(l.instrument) ?? (v === 'horn' ? 5 : null);
+  if (key === null || key === 0) return 0;
+  if (v === 'horn') return key - 12;
+  return key <= 6 ? key : key - 12;
+}
+
+/** how well two pitch-class profiles agree (Pearson's r over the 12 classes) */
+function pcCorr(a: number[], b: number[]): number {
+  const ma = a.reduce((s, x) => s + x, 0) / 12;
+  const mb = b.reduce((s, x) => s + x, 0) / 12;
+  let sab = 0;
+  let saa = 0;
+  let sbb = 0;
+  for (let i = 0; i < 12; i++) {
+    sab += (a[i] - ma) * (b[i] - mb);
+    saa += (a[i] - ma) ** 2;
+    sbb += (b[i] - mb) ** 2;
+  }
+  return saa > 0 && sbb > 0 ? sab / Math.sqrt(saa * sbb) : 0;
+}
+/** how much better a transposed line must match the rest of the file to be moved (Pearson's r), and the
+ *  fewest notes it must have for its key to be told */
+const CONCERT_MARGIN = 0.25;
+const CONCERT_MIN_NOTES = 16;
+
+/**
+ * Semitones to move line `i` by so that it sounds at concert pitch: its name's transposition
+ * (transpositionOf) when the line is at its written pitch, 0 when it is already as it sounds (the usual
+ * MIDI file) or that cannot be told. Told by its pitch classes against the rest of the file's (each other
+ * line counting equally): moved, the line must match them better by CONCERT_MARGIN (Pearson's r).
+ */
+export function concertShift(lines: LineInfo[], i: number): number {
+  const l = lines[i];
+  const t = transpositionOf(l);
+  if (!t || t % 12 === 0 || !l.pcs || l.notes < CONCERT_MIN_NOTES) return 0;
+  const rest = new Array<number>(12).fill(0);
+  let others = 0;
+  lines.forEach((o, j) => {
+    const n = o.pcs?.reduce((s, x) => s + x, 0) ?? 0;
+    if (j === i || !o.pcs || n < 1) return;
+    for (let k = 0; k < 12; k++) rest[k] += o.pcs[k] / n;
+    others++;
+  });
+  if (!others) return 0;
+  const moved = Array.from({ length: 12 }, (_, k) => l.pcs![(((k - t) % 12) + 12) % 12]);
+  return pcCorr(moved, rest) > pcCorr(l.pcs, rest) + CONCERT_MARGIN ? t : 0;
+}
+/** a line as it sounds: moved by its concert shift (its range; the counts move with it) */
+const sounding = (l: LineInfo, t: number): LineInfo => (t ? { ...l, lo: l.lo + t, hi: l.hi + t, median: l.median + t, core: l.core && [l.core[0] + t, l.core[1] + t], pcs: l.pcs && Array.from({ length: 12 }, (_, k) => l.pcs![(((k - t) % 12) + 12) % 12]) } : l);
+
 // ---------------------------------------------------------------- fitting a line to an instrument
+/** the range a line is judged by: its core (all but its rarest extremes) when known */
+const span = (l: Pick<LineInfo, 'lo' | 'hi' | 'core'>): [number, number] => l.core ?? [l.lo, l.hi];
+
 /** octaves to move a line by so most of it lies in the voice's range (ties: the smallest move) */
-export function fitShift(l: Pick<LineInfo, 'lo' | 'hi' | 'median'>, v: Voice): number {
+export function fitShift(l: Pick<LineInfo, 'lo' | 'hi' | 'median' | 'core'>, v: Voice): number {
   const r = VOICE_INFO[v];
+  const [l0, l1] = span(l);
   let best = 0;
   let bestScore = -Infinity;
   for (const k of [0, 12, -12, 24, -24]) {
-    const lo = l.lo + k;
-    const hi = l.hi + k;
+    const lo = l0 + k;
+    const hi = l1 + k;
     const inside = Math.max(0, Math.min(hi, r.hi) - Math.max(lo, r.lo)) / Math.max(1, hi - lo);
     const med = l.median + k >= r.lo && l.median + k <= r.hi ? 1 : 0;
     const score = inside + med - Math.abs(k) / 1000;
@@ -142,17 +368,19 @@ export function placeNote(m: number, shift: number, v: Voice): number {
 const fits = (l: LineInfo, v: Voice): number => {
   const r = VOICE_INFO[v];
   const k = fitShift(l, v);
-  const lo = l.lo + k;
-  const hi = l.hi + k;
+  const [l0, l1] = span(l);
+  const lo = l0 + k;
+  const hi = l1 + k;
   return hi === lo ? (lo >= r.lo && lo <= r.hi ? 1 : 0) : Math.max(0, Math.min(hi, r.hi) - Math.max(lo, r.lo)) / (hi - lo);
 };
 /** can the voice hold the line's chords? (a bowed string: double stops; a wind: one note) */
-const holds = (l: LineInfo, v: Voice): boolean => l.poly <= (VOICE_INFO[v].poly === 1 ? 1 : VOICE_INFO[v].poly === 4 ? 3 : 88);
+const holds = (l: LineInfo, v: Voice): boolean => l.poly <= (VOICE_INFO[v].poly <= 2 ? VOICE_INFO[v].poly : VOICE_INFO[v].poly === 4 ? 3 : 88);
 
 /** how much of a line lies in the voice's range as written (0…1) */
 const fits0 = (l: LineInfo, v: Voice): number => {
   const r = VOICE_INFO[v];
-  return l.hi === l.lo ? (l.lo >= r.lo && l.lo <= r.hi ? 1 : 0) : Math.max(0, Math.min(l.hi, r.hi) - Math.max(l.lo, r.lo)) / (l.hi - l.lo);
+  const [lo, hi] = span(l);
+  return hi === lo ? (lo >= r.lo && lo <= r.hi ? 1 : 0) : Math.max(0, Math.min(hi, r.hi) - Math.max(lo, r.lo)) / (hi - lo);
 };
 
 /** how well a line sits on an instrument: in range (after its best octave move), near the middle of
@@ -160,7 +388,25 @@ const fits0 = (l: LineInfo, v: Voice): number => {
 function rangeScore(l: LineInfo, v: Voice): number {
   if (isKeyboard(v)) return 1;
   const k = fitShift(l, v);
-  return 2 * fits(l, v) - Math.abs(l.median + k - VOICE_INFO[v].centre) / 12 - (2.5 * Math.abs(k)) / 12;
+  // (the harp's six and a half octaves have no middle a line should be near: a left hand is as much its as a right)
+  const off = v === 'harp' ? 0 : Math.abs(l.median + k - VOICE_INFO[v].centre) / 12;
+  // (a glockenspiel's part is written two octaves under where it sounds, or one, or where it sounds: brought
+  // up by octaves it is at home, and the octaves cost it nothing)
+  if (v === 'glockenspiel') return 2 * fits(l, v);
+  return 2 * fits(l, v) - off - (2.5 * Math.abs(k)) / 12;
+}
+
+/** A brass line the file names for no instrument of its own (a track called "Brass" or "Low Brass", a brass
+ *  program with no name that says which) and that lies clearly under the trombone is the tuba's: its middle
+ *  below the tenor trombone's low E2 and its core reaching under C2 (a tuba's parts mostly lie F1–F3, a bass
+ *  trombone's B♭1–F3). A line named for the trombone or the trumpet stays theirs, however low. `said`: the
+ *  name the hint was read from (none: a program). */
+function lowBrass(l: LineInfo, v: Voice | null, said: string): Voice | null {
+  if (v !== 'trumpet' && v !== 'trombone') return v;
+  if (said && !(/brass/i.test(said) && voiceFromName(said.replace(/brass/gi, ' ')) === null)) return v;
+  // (a program says less than a name: a line a name gives to the trombone or the trumpet keeps it)
+  if (!said && [l.name, l.instrument].some((s) => ['trumpet', 'trombone'].includes(voiceFromName(s) ?? '') && !/brass/i.test(s))) return v;
+  return l.median < 40 && span(l)[0] < 36 ? 'tuba' : v;
 }
 
 /**
@@ -168,23 +414,30 @@ function rangeScore(l: LineInfo, v: Voice): number {
  * what the file says: a track name (written by a person: "Viola") counts most, an instrument name (a
  * notation program's default, often wrong) less, the General MIDI program least; a name counts only
  * when that instrument can play the line as written (a "violin" track going below the G string is
- * not a violin part). The bowed strings are always candidates; the winds and the piano when named,
- * the piano also for chords.
+ * not a violin part). The violin, viola and cello are always candidates, the double bass for a line
+ * that goes below the cello; the winds and the piano when named, the piano also for chords.
  */
 export function guessVoice(l: LineInfo): Voice {
+  // (a name that is only a register, "alto", "tenor", "bass" — a quartet's voices — says less than an
+  // instrument or program that names the instrument: the Air's four trombones are "alto" … "bass")
+  const bare = /^\s*(soprano|alto|tenor|bass|basso|basse|baritone)\s*\d*\s*$/i.test(l.name) && (voiceFromName(l.instrument) !== null || l.program >= 0);
   const hints: [Voice | null, number][] = [
-    [voiceFromName(l.name), 3],
-    [voiceFromName(l.instrument), 1.5],
-    [voiceFromProgram(l.program), 1],
+    [lowBrass(l, voiceFromName(l.name), l.name), bare ? 1 : 3],
+    [lowBrass(l, voiceFromName(l.instrument), l.instrument), 1.5],
+    [lowBrass(l, voiceFromProgram(l.program), ''), 1],
   ];
   const cands = new Map<Voice, number>([
     ['violin', 0],
     ['viola', 0],
     ['cello', 0],
   ]);
-  for (const [v, w] of hints) if (v && (isKeyboard(v) || fits0(l, v) >= 0.9)) cands.set(v, (cands.get(v) ?? 0) + w);
-  // chords: four notes at once are a keyboard's; three may be a string's triple stop
-  if (l.poly >= 3) cands.set('grand', (cands.get('grand') ?? 0) + (l.poly >= 4 ? 2.5 : 0.6));
+  // a line below the cello's C: a bass line, the double bass's
+  if (l.lo < VOICE_INFO.cello.lo) cands.set('bass', 0);
+  for (const [v, w] of hints) if (v && (isKeyboard(v) || v === 'glockenspiel' || fits0(l, v) >= 0.9)) cands.set(v, (cands.get(v) ?? 0) + w);
+  // chords: four notes at once are a keyboard's (a harp's, where the file says harp; a volute's, where it
+  // says that); three may be a string's triple stop
+  const chords: Voice = cands.has('volute') ? 'volute' : cands.has('harp') ? 'harp' : 'grand';
+  if (l.poly >= 3) cands.set(chords, (cands.get(chords) ?? 0) + (l.poly >= 4 ? 2.5 : 0.6));
   let best: Voice = 'grand';
   let bs = -Infinity;
   for (const [v, bonus] of cands) {
@@ -200,19 +453,22 @@ export function guessVoice(l: LineInfo): Voice {
 
 // ---------------------------------------------------------------- plans
 type Sized = Pick<LineInfo, 'notes' | 'median' | 'poly'>;
-const shiftFor = (l: LineInfo, v: Voice) => (isKeyboard(v) ? 0 : fitShift(l, v));
+/** a line's move on an instrument: to its sounding pitch (concertShift: `t`), then by octaves into the
+ *  instrument's range (a keyboard has them all) */
+const shiftFor = (l: LineInfo, v: Voice, t = 0) => t + (isKeyboard(v) ? 0 : fitShift(sounding(l, t), v));
 
 /**
- * The instruments a voice per line puts on the stage: one per keyboard voice (all its lines), one per
- * other line, in the file's order. With more than `cap` instruments the smallest lines join a like
- * bowed instrument (a section, nearest in register) or the piano (made if there is none).
+ * The instruments a voice per line puts on the stage: one per keyboard voice (all its lines) and one
+ * harp (its two hands, often two tracks, are one player's), one per other line, in the file's order.
+ * With more than `cap` instruments the smallest lines join a like bowed instrument (a section, nearest
+ * in register) or the piano (made if there is none).
  */
 export function partsOf(voices: (Voice | null)[], lines: Sized[], cap: number): Part[] {
   const parts: Part[] = [];
   const kb = new Map<Voice, Part>();
   voices.forEach((v, i) => {
     if (!v) return;
-    if (isKeyboard(v)) {
+    if (takesAll(v)) {
       let p = kb.get(v);
       if (!p) {
         kb.set(v, (p = { voice: v, lines: [] }));
@@ -228,7 +484,9 @@ export function partsOf(voices: (Voice | null)[], lines: Sized[], cap: number): 
 export function capParts(parts: Part[], lines: Sized[], cap: number): Part[] {
   const size = (p: Part) => p.lines.reduce((s, i) => s + lines[i].notes, 0);
   const med = (p: Part) => lines[p.lines[0]].median;
-  const bowed = (p: Part) => !isKeyboard(p.voice) && VOICE_INFO[p.voice].poly > 1;
+  // (the timpani's two mallets are not a section's desks, nor a harp's strings: a line does not join
+  // them to make room, and neither becomes the continuo)
+  const bowed = (p: Part) => isBowed(p.voice);
   const over = () => parts.length > Math.max(1, cap);
   // 1. sections: the smallest bowed instrument joins another of its kind, nearest in register
   while (over()) {
@@ -280,9 +538,10 @@ export function shiftsOf(plan: Plan): Shifts {
 /** the plan for a set of parts: each line's routes (part index, octave shift on that instrument) */
 export function planOf(parts: Part[], lines: LineInfo[], shifts?: Shifts): Plan {
   const out: Route[][] = lines.map(() => []);
+  const tr = lines.map((_, i) => concertShift(lines, i));
   parts.forEach((p, k) => {
     p.lines = [...new Set(p.lines.filter((i) => i >= 0 && i < lines.length))].sort((a, b) => a - b);
-    for (const i of p.lines) out[i].push({ part: k, shift: shifts?.get(shiftKey(i, p.voice)) ?? shiftFor(lines[i], p.voice) });
+    for (const i of p.lines) out[i].push({ part: k, shift: shifts?.get(shiftKey(i, p.voice)) ?? shiftFor(lines[i], p.voice, tr[i]) });
   });
   return { parts, lines: out };
 }
@@ -293,14 +552,16 @@ export function planOf(parts: Part[], lines: LineInfo[], shifts?: Shifts): Plan 
  */
 export function autoPlan(lines: LineInfo[], opts: { cap: number; lineup?: Voice[] }): Plan {
   const lineup = (opts.lineup ?? []).filter((v) => VOICE_INFO[v]).slice(0, Math.max(1, opts.cap));
+  // (each line judged as it sounds: a horn's part typed at its written pitch is a fifth higher)
+  const heard = lines.map((l, i) => sounding(l, concertShift(lines, i)));
   if (!lineup.length) {
     // a file that names no instrument anywhere (no names, no programs) and plays chords is a keyboard
     // piece: its single-note lines are a left hand, not a cello
     const named = lines.some((l) => voiceFromName(l.name) ?? voiceFromName(l.instrument) ?? (l.program >= 0 ? true : null));
     if (!named && lines.some((l) => l.poly >= 3)) return planOf(partsOf(lines.map(() => 'grand' as Voice), lines, opts.cap), lines);
-    return planOf(partsOf(lines.map(guessVoice), lines, opts.cap), lines);
+    return planOf(partsOf(heard.map(guessVoice), lines, opts.cap), lines);
   }
-  return matchLineup(lines, lineup);
+  return planOf(matchLineup(heard, lineup).parts, lines);
 }
 
 /** lines onto a hand-picked lineup, by register: each instrument (high to low) leads one line, chosen
@@ -309,15 +570,29 @@ export function autoPlan(lines: LineInfo[], opts: { cap: number; lineup?: Voice[
  *  instrument nearest their register that holds more than one note */
 export function matchLineup(lines: LineInfo[], lineup: Voice[]): Plan {
   const parts: Part[] = lineup.map((v) => ({ voice: v, lines: [] }));
-  const ls = lines.map((_, i) => i).sort((a, b) => lines[b].median - lines[a].median || a - b);
+  // (a glockenspiel's line where it sounds: written two octaves under, it is still the top of the score)
+  const glockAt = lineup.includes('glockenspiel');
+  const med = (i: number) => lines[i].median + (glockAt && isGlockLine(lines[i]) ? fitShift(lines[i], 'glockenspiel') : 0);
+  const ls = lines.map((_, i) => i).sort((a, b) => med(b) - med(a) || a - b);
   const slots = lineup.map((_, i) => i).sort((a, b) => VOICE_INFO[lineup[b]].centre - VOICE_INFO[lineup[a]].centre || a - b);
   const n = ls.length;
   const m = slots.length;
   const busiest = Math.max(1, ...lines.map((l) => l.notes));
+  const harps = lineup.includes('harp');
+  const glocks = lineup.includes('glockenspiel');
   const cost = (i: number, j: number) => {
     const l = lines[ls[i]];
     const v = lineup[slots[j]];
-    return Math.abs(l.median - VOICE_INFO[v].centre) / 12 + (1 - fits(l, v)) * 3 + (holds(l, v) ? 0 : 4) - l.notes / busiest;
+    // (the timpani lead a timpani part, named or GM 47, before any other line in their register)
+    const drums = v === 'timpani' ? (isTimpaniLine(l) ? -3 : 2) : isTimpaniLine(l) ? 2 : 0;
+    // (and a tuba its own part, named or GM 58, before the trombone's or the double bass's beside it)
+    const tuba = v === 'tuba' && isTubaLine(l) ? -1.5 : 0;
+    // (and a harp its own, named or GM 46, wherever its hands lie: the harp has no register to be far from)
+    const harp = !harps ? 0 : v === 'harp' ? (isHarpLine(l) ? -3 : 0) : isHarpLine(l) ? 1 : 0;
+    // (and a glockenspiel its own, named or GM 9, wherever it is written)
+    const glock = !glocks ? 0 : v === 'glockenspiel' ? (isGlockLine(l) ? -3 : 1.5) : isGlockLine(l) ? 1 : 0;
+    const off = (v === 'harp' && isHarpLine(l)) || (v === 'glockenspiel' && isGlockLine(l)) ? 0 : Math.abs(l.median - VOICE_INFO[v].centre) / 12;
+    return off + (1 - fits(l, v)) * 3 + (holds(l, v) ? 0 : 4) - l.notes / busiest + drums + tuba + harp + glock;
   };
   // E[i][j]: the first i lines and the first j instruments; a line may join another instrument only
   // when there are more lines than instruments, an instrument may wait only when there are fewer
@@ -352,13 +627,26 @@ export function matchLineup(lines: LineInfo[], lineup: Voice[]): Plan {
     if (led.has(li)) continue;
     const l = lines[li];
     let best = 0;
-    const key = (k: number) => (VOICE_INFO[parts[k].voice].poly > 1 ? 0 : 100) + Math.abs(l.median - VOICE_INFO[parts[k].voice].centre);
+    // (a harp's other hand joins its harp, wherever it lies)
+    const key = (k: number) => (parts[k].voice === 'harp' && isHarpLine(l) ? -100 : 0) + (VOICE_INFO[parts[k].voice].poly > 2 ? 0 : 100) + Math.abs(l.median - VOICE_INFO[parts[k].voice].centre);
     for (let k = 1; k < parts.length; k++) if (key(k) < key(best)) best = k;
     parts[best].lines.push(li);
   }
   for (const p of parts) p.lines.sort((a, b) => a - b);
   return planOf(parts, lines);
 }
+
+/** a timpani part by its name or its program */
+const isTimpaniLine = (l: LineInfo): boolean => voiceFromName(l.name) === 'timpani' || voiceFromName(l.instrument) === 'timpani' || l.program === 47;
+
+/** a tuba part by its name or its program */
+const isTubaLine = (l: LineInfo): boolean => voiceFromName(l.name) === 'tuba' || voiceFromName(l.instrument) === 'tuba' || l.program === 58;
+
+/** a glockenspiel part by its name or its program */
+const isGlockLine = (l: LineInfo): boolean => voiceFromName(l.name) === 'glockenspiel' || voiceFromName(l.instrument) === 'glockenspiel' || l.program === 9;
+
+/** a harp part by its name or its program */
+const isHarpLine = (l: LineInfo): boolean => voiceFromName(l.name) === 'harp' || voiceFromName(l.instrument) === 'harp' || l.program === 46;
 
 /** a plan of instruments without a file (live play) */
 export const lineupPlan = (lineup: Voice[]): Plan => ({ parts: lineup.map((v) => ({ voice: v, lines: [] })), lines: [] });
@@ -374,7 +662,7 @@ const partsCopy = (plan: Plan): Part[] => plan.parts.map((p) => ({ voice: p.voic
 
 /**
  * Move one line to another instrument, and only that one (null: mute it). A keyboard voice joins its
- * piano if there is one; another voice takes over the line's own instrument when the line is its only
+ * piano if there is one, a harp's line its harp; another voice takes over the line's own instrument when the line is its only
  * one, else gets an instrument of its own, or (the stage full) joins one of that voice. Instruments
  * left with no line leave the stage. Returns null when the stage has no room for it.
  */
@@ -384,16 +672,16 @@ export function reassign(plan: Plan, lines: LineInfo[], li: number, voice: Voice
   if (voice) {
     // the line's own instrument: one that played it and nothing else
     const alone = was.find((k) => plan.parts[k].lines.length === 1);
-    const same = parts.findIndex((p) => p.voice === voice && (isKeyboard(voice) || p.lines.length === 0));
-    if (isKeyboard(voice) && same >= 0) parts[same].lines.push(li);
+    const same = parts.findIndex((p) => p.voice === voice && (takesAll(voice) || p.lines.length === 0));
+    if (takesAll(voice) && same >= 0) parts[same].lines.push(li);
     else if (alone !== undefined) {
       parts[alone].voice = voice;
       parts[alone].lines.push(li);
     } else if (same >= 0) parts[same].lines.push(li);
-    else if (parts.filter((p) => p.lines.length).length < cap) parts.push({ voice, lines: [li] });
+    else if (fitsStage([...parts.filter((p) => p.lines.length).map((p) => p.voice), voice], cap)) parts.push({ voice, lines: [li] });
     else {
       // full: join an instrument of that voice that holds more than one note
-      const like = parts.findIndex((p) => p.voice === voice && VOICE_INFO[voice].poly > 1);
+      const like = parts.findIndex((p) => p.voice === voice && VOICE_INFO[voice].poly > 2);
       if (like < 0) return null;
       parts[like].lines.push(li);
     }
@@ -402,6 +690,8 @@ export function reassign(plan: Plan, lines: LineInfo[], li: number, voice: Voice
   for (const p of kept) p.lines.sort((a, b) => a - b);
   // keep the stage in the file's order (by each instrument's first line)
   kept.sort((a, b) => a.lines[0] - b.lines[0]);
+  // (an instrument changed in its seat may cost the stage more: a flute's line moved to a piano)
+  if (!mayBecome(lineupOf(plan), kept.map((p) => p.voice), cap)) return null;
   return planOf(kept, lines, shiftsOf(plan));
 }
 
@@ -430,21 +720,22 @@ export function setPartLines(plan: Plan, lines: LineInfo[], k: number, lis: numb
 }
 
 /** where a new instrument of `voice` sits: after the last of its own voice (two cellos side by side),
- *  else before the first that sits lower (the stage runs high to low, the pianos last) */
-function seatFor(parts: Part[], voice: Voice): number {
-  for (let k = parts.length - 1; k >= 0; k--) if (parts[k].voice === voice) return k + 1;
-  if (isKeyboard(voice)) return parts.length;
-  const c = VOICE_INFO[voice].centre;
-  const k = parts.findIndex((p) => isKeyboard(p.voice) || VOICE_INFO[p.voice].centre < c);
-  return k < 0 ? parts.length : k;
+ *  else at its place in the score's order (SCORE_ORDER: before the first that comes after it there; the
+ *  pianos last) */
+export function seatFor(voices: Voice[], voice: Voice): number {
+  const k0 = voices.lastIndexOf(voice);
+  if (k0 >= 0) return k0 + 1;
+  const r = SCORE_ORDER.indexOf(voice);
+  const k = voices.findIndex((v) => SCORE_ORDER.indexOf(v) > r);
+  return k < 0 ? voices.length : k;
 }
 
 /** a new instrument on the stage (another of a voice already there is its own engine and seat),
- *  playing `lis` (a line, the whole file, or none yet); null when the stage is full */
+ *  playing `lis` (a line, the whole file, or none yet); null when the stage has no room for it (fitsStage) */
 export function addPart(plan: Plan, lines: LineInfo[], voice: Voice, lis: number[], cap: number): Plan | null {
-  if (plan.parts.length >= cap) return null;
+  if (!fitsStage([...lineupOf(plan), voice], cap)) return null;
   const parts = partsCopy(plan);
-  parts.splice(seatFor(parts, voice), 0, { voice, lines: [...lis] });
+  parts.splice(seatFor(lineupOf(plan), voice), 0, { voice, lines: [...lis] });
   return planOf(parts, lines, shiftsOf(plan));
 }
 
@@ -477,4 +768,53 @@ export function playersOf(plan: Plan): number[] {
     for (let j = 0; j < k; j++) if (plan.parts[j].voice === p.voice && plan.parts[j].lines.some((i) => p.lines.includes(i))) n++;
     return n;
   });
+}
+
+// ---------------------------------------------------------------- a pair on one staff (divisi)
+/**
+ * The voice of line `li` that part `k` plays (its notes' `div`: midi-file.ts divide), or −1: all of them.
+ * A wind or brass instrument holds one note, so on a line that holds two or more at once (two flutes on one
+ * staff, as Mutopia's symphonies write them) the line's first instrument of a kind plays its top voice
+ * (Flauto I), the second the next (Flauto II), and any more double them in turn (four horns on a staff of
+ * two); a single note is the first player's, a unison written twice is both. A line of one voice is
+ * played whole by each (two flutes on one tune double it), as are every line on a bowed string, a piano
+ * and the timpani (two mallets).
+ */
+export function deskOf(plan: Plan, lines: Pick<LineInfo, 'poly'>[], li: number, k: number): number {
+  const v = plan.parts[k]?.voice;
+  const l = lines[li];
+  if (!v || !l || VOICE_INFO[v].poly !== 1 || l.poly < 2 || !plan.parts[k].lines.includes(li)) return -1;
+  let d = 0;
+  for (let j = 0; j < k; j++) if (plan.parts[j].voice === v && plan.parts[j].lines.includes(li)) d++;
+  return d % l.poly;
+}
+/** does a part at desk `desk` (deskOf) play this note? */
+export const playsNote = (e: { div?: number }, desk: number): boolean => desk < 0 || (e.div ?? 0) === desk;
+
+// ---------------------------------------------------------------- the trombones' sizes
+/** the trombone a seat needs for its lines (one model, three sizes: packages/engine core/trombone.ts): a line
+ *  named for one ("alto trombone", "Trombone basso", "Bassposaune", "Trombone I (alto)") is that one; else a
+ *  bass trombone for a part that lives low (its core reaches below E2 or its middle is under C3: a bass
+ *  trombone's parts sit an octave under the tenor's), an alto for one that stays high (nothing under A2, its
+ *  middle at or over E4: the classical alto parts, Mozart's and Beethoven's, lie G3–E♭5), the tenor
+ *  otherwise. Many lines: the lowest a bass needs wins, then the alto */
+export type TromboneSize = 'alto' | 'tenor' | 'bass';
+export function tromboneSizeOf(lines: Pick<LineInfo, 'name' | 'instrument' | 'lo' | 'hi' | 'median' | 'core'>[]): TromboneSize {
+  if (!lines.length) return 'tenor';
+  const named = (l: Pick<LineInfo, 'name' | 'instrument'>): TromboneSize | null => {
+    const t = `${l.name} ${l.instrument}`.toLowerCase();
+    if (/\bbass|basso|bassposaune|\bb\.? ?tbn|btbn/.test(t)) return 'bass';
+    if (/\balt(o|us|posaune)?\b/.test(t)) return 'alto';
+    if (/tenor/.test(t)) return 'tenor';
+    return null;
+  };
+  const sizes = lines.map((l) => {
+    const n = named(l);
+    if (n) return n;
+    const [lo] = l.core ?? [l.lo, l.hi];
+    if (lo < 40 || l.median < 48) return 'bass';
+    if (lo >= 45 && l.median >= 64) return 'alto';
+    return 'tenor';
+  });
+  return sizes.includes('bass') ? 'bass' : sizes.every((s) => s === 'alto') ? 'alto' : 'tenor';
 }

@@ -5,6 +5,7 @@ import { volutePlan } from '../src/ui/volute-plan.ts';
 import { buildVoluteModel, VOLUTE_H } from '../src/ui/gl/volute3d.ts';
 import { autoPlan, isChordal, isKeyboard, lineupPlan, voiceFromName, VOICE_INFO } from '../src/orchestra/assign.ts';
 import { ensembleSeats } from '../src/ui/gl/scenes3d.ts';
+import { familyOf } from '../src/orchestra/sections.ts';
 
 const d = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 describe('volute: plan and model', () => {
@@ -46,6 +47,8 @@ describe('volute: in the ensemble', () => {
     expect(autoPlan([line('', 5), line('', 1)], { cap: 6 }).parts.some((p) => p.voice === 'volute')).toBe(false);
     expect(VOICE_INFO.volute.poly).toBe(10);
     expect(lineupPlan(['flute', 'volute']).parts.length).toBe(2);
+    // a row of its own in the routing grid, after the pianos (assign.ts SCORE_ORDER)
+    expect(familyOf('volute')).toBe('consort');
   });
   it('stands on the floor behind the players, as a piano does', () => {
     const seats = ensembleSeats([{ family: 'bowed', kind: 'grand', bowed: null }, { family: 'consort', kind: 'grand', bowed: null }]);

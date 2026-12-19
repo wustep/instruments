@@ -54,9 +54,11 @@ export interface VoluteParams {
   volume: number;
 }
 
-/** MIDI controller numbers a hand on the stage sends (as CC 1 and CC 74 do from a keyboard) */
-export const CC_VOLUTE_SWELL = 131;
-export const CC_VOLUTE_WEAVE = 132;
+/** MIDI controller numbers a hand on the stage sends (as CC 1 and CC 74 do from a keyboard), above the
+ *  bow's CC_HAND_BOW_OFF (130) and a file's CC_DYNAMICS (131, instrument.ts), which the volute leaves
+ *  alone: a file's dynamics reach it as its gain, as they reach the piano */
+export const CC_VOLUTE_SWELL = 132;
+export const CC_VOLUTE_WEAVE = 133;
 
 export const VOLUTE_LO = 36;
 export const VOLUTE_HI = 84;
@@ -637,9 +639,10 @@ export class VoluteCore implements InstrumentCore {
         break;
       case 'control':
         // mod wheel, breath and expression swell both sustained choirs; CC 74 (timbre) turns
-        // from strings to pipes
-        if (ev.cc === 1 || ev.cc === 2 || ev.cc === 11 || ev.cc === CC_VOLUTE_SWELL) this.ccSwell = 0.4 + 0.9 * clamp(ev.value, 0, 1);
-        else if (ev.cc === 74 || ev.cc === CC_VOLUTE_WEAVE) this.ccWeave = clamp(ev.value, 0, 1);
+        // from strings to pipes. Below 0 (CC_REST: a file that let go of its wheel) each goes back to
+        // rest, as if it had never moved
+        if (ev.cc === 1 || ev.cc === 2 || ev.cc === 11 || ev.cc === CC_VOLUTE_SWELL) this.ccSwell = ev.value < 0 ? 1 : 0.4 + 0.9 * clamp(ev.value, 0, 1);
+        else if (ev.cc === 74 || ev.cc === CC_VOLUTE_WEAVE) this.ccWeave = ev.value < 0 ? -1 : clamp(ev.value, 0, 1);
         break;
       case 'allNotesOff':
         for (const v of this.voices) {

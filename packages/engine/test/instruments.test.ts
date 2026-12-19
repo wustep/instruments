@@ -52,12 +52,14 @@ describe('bowed strings', () => {
     ['violin', [55, 62, 69, 76, 83, 93]],
     ['viola', [48, 55, 62, 69, 79]],
     ['cello', [36, 43, 50, 57, 69]],
+    ['bass', [28, 33, 38, 43, 55, 67]],
   ];
   for (const [inst, notes] of cases) {
     // high positions on very short vibrating lengths run a few cents sharp under the bow
     it(`${inst}: bowed notes sound at pitch (±5 cents below C6, ±8 above; no vibrato)`, () => {
       for (const m of notes) {
-        const r = play(inst, [m], 1.5, { vibrato: 0 });
+        // (the string's own pitch: the finger where the model has it, `human` 0)
+        const r = play(inst, [m], 1.5, { vibrato: 0, human: 0 });
         expect(finite(r.left), `${inst} m${m}`).toBe(true);
         // pitch from the harmonic series (sub-cent on synthetic tests, sustained.test.ts):
         // time-domain autocorrelation over a ~27-sample period (A6) is biased by several cents
@@ -137,7 +139,8 @@ describe('bowed strings', () => {
 describe('flute', () => {
   it('every note from C4 to C7 speaks at pitch (±3 cents) on its intended register', () => {
     for (let m = 60; m <= 96; m += 3) {
-      const r = play('flute', [m], 1.5, { vibrato: 0 });
+      // (the model alone: the player puts its own few cents on every note)
+      const r = play('flute', [m], 1.5, { vibrato: 0, human: 0 });
       expect(finite(r.left), `m${m}`).toBe(true);
       expect(Math.abs(pitchCents(r.left, et(m))), `m${m}`).toBeLessThan(3);
     }

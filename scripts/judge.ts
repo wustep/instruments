@@ -1,5 +1,5 @@
-// The calibration judge (after Chimera's): is a model change BETTER, WORSE or NO CLEAR CHANGE
-// against the recordings? Every error is measured in units of the recording's own note-to-note
+// The calibration judge (after Chimera's; docs/CALIBRATION.md, "The judge"): is a model change BETTER, WORSE
+// or NO CLEAR CHANGE against the recordings? Every error is measured in units of the recording's own note-to-note
 // variation (how much neighbouring real notes differ on that measure), notes alternate between a
 // fit half and a held-out half, and guards keep any one measure from being traded away.
 //   npx tsx scripts/judge.ts --instrument violin --before <repo>/packages/engine/src/core/index.ts [--after <engine>]
@@ -15,6 +15,8 @@ export interface NoteErr {
   midi: number;
   /** signed errors (model − recording) per measure, in that measure's units */
   errs: Record<string, number>;
+  /** held out of the fit (the timpani: drums 2 and 4); absent, by pitch (odd MIDI notes) */
+  held?: boolean;
 }
 export interface Measure {
   name: string;
@@ -36,8 +38,9 @@ const sd = (xs: number[]) => {
   const m = mean(xs);
   return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(1, xs.length - 1));
 };
-/** notes alternate between halves by pitch, per instrument and dynamic */
-export const isHeldOut = (n: NoteErr) => n.midi % 2 === 1;
+/** notes alternate between halves by pitch, per instrument and dynamic (or as the note says: the
+ *  timpani's recordings are five drums, two of them held out) */
+export const isHeldOut = (n: NoteErr) => n.held ?? n.midi % 2 === 1;
 
 function score(n: NoteErr, ms: Measure[]): number {
   const zs = ms.map((m) => Math.abs(n.errs[m.name]) / m.spread).filter(Number.isFinite);
@@ -84,13 +87,13 @@ export function localSpread(values: { midi: number; group: string; v: number }[]
 
 // ---------------------------------------------------------------- sustained instruments (Iowa MIS)
 /** per-note errors and the measures for the ensemble's sustained analysis */
-export function sustainedErrors(pairs: { ref: SustainedAnalysis & { instrument: string; dyn: string }; model: SustainedAnalysis | null }[], harmErr: (m: SustainedAnalysis, r: SustainedAnalysis) => number) {
+export function sustainedErrors(pairs: { ref: SustainedAnalysis & { instrument: string; dyn: string; variant?: string }; model: SustainedAnalysis | null }[], harmErr: (m: SustainedAnalysis, r: SustainedAnalysis) => number) {
   const ok = pairs.filter((p) => p.model);
   const errs: NoteErr[] = ok.map((p) => {
     const m = p.model!;
     const r = p.ref;
     return {
-      key: `${r.instrument}:${r.dyn}:${r.midi}`,
+      key: `${r.instrument}${r.variant ? `/${r.variant}` : ''}:${r.dyn}:${r.midi}`,
       midi: r.midi,
       errs: {
         harmonics: harmErr(m, r),
@@ -103,7 +106,7 @@ export function sustainedErrors(pairs: { ref: SustainedAnalysis & { instrument: 
     };
   });
   const refs = ok.map((p) => p.ref);
-  const g = (r: { instrument: string; dyn: string }) => `${r.instrument}:${r.dyn}`;
+  const g = (r: { instrument: string; dyn: string; variant?: string }) => `${r.instrument}${r.variant ? `/${r.variant}` : ''}:${r.dyn}`;
   // the recording's own spread of each measure (harmonics: how different neighbouring notes' profiles are)
   const harmSpread = (() => {
     const ds: number[] = [];
@@ -140,8 +143,90 @@ if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
   const args = process.argv.slice(2);
   const opt = (k: string) => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
   const inst = (opt('--instrument') ?? 'violin').split(',');
-  const { compareAll, useEngine, harmErr } = await import('./calibrate-ensemble.ts');
   const { resolve } = await import('node:path');
+  if (inst[0] === 'piano') {
+    // the piano: every key of the Iowa Steinway, the 65 the fit never sees held out (scripts/piano-judge.ts;
+    // `pnpm refs:fetch --all` first)
+    const t = await import('./piano-judge.ts');
+    await t.useEngine(opt('--before') ? resolve(opt('--before')!) : undefined);
+    const before = t.pianoErrors(await t.compareAll());
+    await t.useEngine(opt('--after') ? resolve(opt('--after')!) : undefined);
+    const after = t.pianoErrors(await t.compareAll());
+    const v = judge(before.errs, after.errs, before.measures);
+    printVerdict(v, `piano: ${opt('--before') ? 'before' : 'this'} → ${opt('--after') ?? 'this checkout'}`);
+    if (args.includes('--json')) console.log(JSON.stringify(v));
+    process.exit(0);
+  }
+  if (inst[0] === 'timpani') {
+    // the timpani: struck strokes against VSCO 2 CE (scripts/calibrate-timpani.ts)
+    const t = await import('./calibrate-timpani.ts');
+    await t.useEngine(opt('--before') ? resolve(opt('--before')!) : undefined);
+    const before = t.timpaniErrors(t.compareAll());
+    await t.useEngine(opt('--after') ? resolve(opt('--after')!) : undefined);
+    const after = t.timpaniErrors(t.compareAll());
+    const v = judge(before.errs, after.errs, before.measures);
+    printVerdict(v, `timpani: ${opt('--before') ? 'before' : 'this'} → ${opt('--after') ?? 'this checkout'}`);
+    if (args.includes('--json')) console.log(JSON.stringify(v));
+    process.exit(0);
+  }
+  if (inst[0] === 'glockenspiel') {
+    // the glockenspiel: struck bars against the Iowa MIS bells (scripts/calibrate-glock.ts). --before textbook:
+    // this checkout's engine with the voicing it was first wired with (a thin free bar's overtones, no
+    // recording looked at: core/glockenspiel.ts GLOCK_TEXTBOOK)
+    const t = await import('./calibrate-glock.ts');
+    const { GLOCK_TEXTBOOK } = await import('../packages/engine/src/core/index.ts');
+    const textbook = opt('--before') === 'textbook';
+    await t.useEngine(opt('--before') && !textbook ? resolve(opt('--before')!) : undefined);
+    const before = t.glockErrors(await t.compareAll(textbook ? { voice: GLOCK_TEXTBOOK } : undefined));
+    await t.useEngine(opt('--after') ? resolve(opt('--after')!) : undefined);
+    if (opt('--folds')) {
+      // Two folds, as the harp's: --folds a.json,b.json: a the voicing fitted on the bars not held
+      // (fit-glock.ts), b the one fitted on the held ones (fit-glock.ts --swap); each bar is judged by the
+      // voicing that never saw it, so all the strokes are held out (the engine's other changes with both).
+      const { readFileSync } = await import('node:fs');
+      const [a, b] = opt('--folds')!.split(',').map((f) => JSON.parse(readFileSync(f, 'utf8')) as Record<string, unknown>);
+      const ea = t.glockErrors(await t.compareAll({ voice: a })).errs;
+      const eb = t.glockErrors(await t.compareAll({ voice: b })).errs;
+      const merged = ea.map((n, i) => ({ ...(n.held ? n : eb[i]), held: true }));
+      const v = judge(before.errs.map((n) => ({ ...n, held: true })), merged, before.measures);
+      printVerdict(v, `glockenspiel, two folds: ${opt('--before') ? 'before' : 'this'} → each bar by the voicing fitted without it`);
+      if (args.includes('--json')) console.log(JSON.stringify(v));
+      process.exit(0);
+    }
+    const after = t.glockErrors(await t.compareAll());
+    const v = judge(before.errs, after.errs, before.measures);
+    printVerdict(v, `glockenspiel: ${textbook ? 'the textbook bar' : opt('--before') ? 'before' : 'this'} → ${opt('--after') ?? 'this checkout'}`);
+    if (args.includes('--json')) console.log(JSON.stringify(v));
+    process.exit(0);
+  }
+  if (inst[0] === 'harp') {
+    // the harp: plucked strings against the VCSL concert harp (scripts/calibrate-harp.ts)
+    const t = await import('./calibrate-harp.ts');
+    await t.useEngine(opt('--before') ? resolve(opt('--before')!) : undefined);
+    const before = t.harpErrors(await t.compareAll());
+    await t.useEngine(opt('--after') ? resolve(opt('--after')!) : undefined);
+    if (opt('--folds')) {
+      // Two folds (every second string held out leaves eleven held-out strings: few). --folds a.json,b.json:
+      // a the voicing fitted on the strings not held (fit-harp.ts), b the one fitted on the held ones
+      // (fit-harp.ts --swap); each string is judged by the voicing that never saw it, so all twenty-three
+      // are held out.
+      const { readFileSync } = await import('node:fs');
+      const [a, b] = opt('--folds')!.split(',').map((f) => JSON.parse(readFileSync(f, 'utf8')) as Record<string, number>);
+      const ea = t.harpErrors(await t.compareAll({ voice: a })).errs;
+      const eb = t.harpErrors(await t.compareAll({ voice: b })).errs;
+      const merged = ea.map((n, i) => ({ ...(n.held ? n : eb[i]), held: true }));
+      const v = judge(before.errs.map((n) => ({ ...n, held: true })), merged, before.measures);
+      printVerdict(v, `harp, two folds: ${opt('--before') ? 'before' : 'this'} → each string by the voicing fitted without it`);
+      if (args.includes('--json')) console.log(JSON.stringify(v));
+      process.exit(0);
+    }
+    const after = t.harpErrors(await t.compareAll());
+    const v = judge(before.errs, after.errs, before.measures);
+    printVerdict(v, `harp: ${opt('--before') ? 'before' : 'this'} → ${opt('--after') ?? 'this checkout'}`);
+    if (args.includes('--json')) console.log(JSON.stringify(v));
+    process.exit(0);
+  }
+  const { compareAll, useEngine, harmErr } = await import('./calibrate-ensemble.ts');
   const run = async (engine?: string) => {
     await useEngine(engine ? resolve(engine) : undefined);
     return compareAll({ only: inst as never });

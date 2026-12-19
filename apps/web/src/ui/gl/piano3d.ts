@@ -36,9 +36,9 @@
 import type { KeySummary, VisualFrame } from '@piano-model/engine';
 import { ShapeUtils, Vector2 } from 'three';
 import { stepAction, type PianoState, type Pt } from '../piano-draw.ts';
-import { type Batch, type Mat4, type Mesh, type RGBA, type Vec3, dissolve, ink, lerp3, norm, xform } from './gl3d.ts';
-import { M, MeshBuilder, area, cyl, ellipsoid, lathe, offset, spline, tube, type Mat } from './mesh.ts';
-import { INK } from '../stage-draw.ts';
+import { type Batch, type Mat4, type Mesh, type RGBA, type Vec3, dissolve, lerp3, norm, xform } from './gl3d.ts';
+import { M, MeshBuilder, area, cyl, ellipsoid, fanCap, lathe, offset, spline, tube, type Mat } from './mesh.ts';
+import { LID_HALF as HALF, lidStick } from '../lid.ts';
 
 // ---------------------------------------------------------------- keyboard
 export const WHITE = 0.0235;
@@ -201,6 +201,27 @@ function circle(cu: number, cv: number, r: number, n = 24): P2[] {
 /** an axis-aligned box with every edge rounded */
 function rbox(mb: MeshBuilder, lo: Vec3, hi: Vec3, m: Mat, b = 0.0015, o: SlabOpts = {}): void {
   slab(mb, PLAN, rrect(lo[0], lo[2], hi[0], hi[2], b, 2), [], lo[1], hi[1], m, { bevel: b, ...o });
+  webs(mb, [[lo[2], lo[1]], [hi[2], lo[1]], [hi[2], hi[1]], [lo[2], hi[1]]], lo[0], hi[0], m, b);
+}
+/** the mark (uv.x) of a section web's vertices: mats3.ts draws them as the cut face */
+const WEB: [number, number] = [9, 0];
+/** Cross-walls inside a part that runs across the keyboard (a rail, the keybed, the pin block): its
+ *  own section (`prof`, in (z, y), drawn in by the edge's rounding), once at every key's boundary.
+ *  They are inside the solid, so never seen, until a key's close-up cuts the part open: then the
+ *  nearest one, a millimetre behind the cut (which falls just past a boundary: `zoomFrame`), is drawn
+ *  as the cut face. Without them a cut part showed its hollow as far as the eye could see, and
+ *  whatever passes through it in there (a bracket through a rail, the tuning pins in their block). */
+function webs(mb: MeshBuilder, prof: P2[], x0: number, x1: number, m: Mat, bevel = 0): void {
+  if (mb.T || x1 - x0 < 0.1) return;
+  const pr = inset(ccw(prof), bevel + 0.0003);
+  if (area(pr) <= 1e-7) return;
+  const tris = tri2([pr]);
+  const n: Vec3 = [1, 0, 0];
+  for (let j = 0; j <= 88; j++) {
+    const x = X0 + j * PITCH;
+    if (x < x0 + 0.002 || x > x1 - 0.002) continue;
+    for (const [a, b, c] of tris) mb.stri([x, pr[a][1], pr[a][0]], [x, pr[b][1], pr[b][0]], [x, pr[c][1], pr[c][0]], n, n, n, m, WEB, WEB, WEB);
+  }
 }
 /** a tuning pin from `p` along `d` (unit): the shaft in the block, a coil of wire, a turned head */
 function tuningPin(mb: MeshBuilder, p: Vec3, d: Vec3, m: Mat = M.pinSteel): void {
@@ -213,6 +234,7 @@ function tuningPin(mb: MeshBuilder, p: Vec3, d: Vec3, m: Mat = M.pinSteel): void
 /** a side profile (z, y) between x0 and x1 */
 function sideSlab(mb: MeshBuilder, prof: P2[], x0: number, x1: number, m: Mat, bevel = 0.001, o: SlabOpts = {}): void {
   slab(mb, SIDE, prof, [], x0, x1, m, { bevel, ...o });
+  webs(mb, prof, x0, x1, m, bevel);
 }
 /** a square post along y with rounded corners: sections [half x, half z, y] from the bottom up */
 function post(mb: MeshBuilder, cx: number, cz: number, prof: [number, number, number][], rc: number, m: Mat, seg = 3): void {
@@ -440,6 +462,9 @@ function keyTop(m: number): Mesh {
     }
     const faces = tri2([top]);
     for (const [a, b, c] of faces) mb.stri([top[a][0], y1 + 0.001, top[a][1]], [top[b][0], y1 + 0.001, top[b][1]], [top[c][0], y1 + 0.001, top[c][1]], [0, 1, 0], [0, 1, 0], [0, 1, 0], M.ebony);
+    // its underside, ebony too: a sharp is a solid block glued on the key stick, and it overhangs the
+    // stick (13.7 mm over 10.4); open, the shell showed its inside from below and in a section
+    fanCap(mb, lo, y0, M.ebony, false);
   }
   mesh = mb.build();
   keyTops.set(id, mesh);
@@ -462,7 +487,7 @@ function keyStick(len: number, capZ: number, capH: number, grand: boolean, stick
   const w = 0.0052;
   rbox(mb, [-w, pivY, KEY_FRONT + 0.002], [w, stickTop, len], M.keyWood, 0.0008);
   // key leads: lead weights set into the stick's sides
-  for (const z of [0.18, 0.205]) cyl(mb, [-w - 0.0003, pivY + 0.011, z], [w + 0.0003, pivY + 0.011, z], 0.0045, 0.0045, 12, M.darkSteel);
+  for (const z of [0.18, 0.205]) cyl(mb, [-w - 0.0003, pivY + 0.011, z], [w + 0.0003, pivY + 0.011, z], 0.0045, 0.0045, 12, M.lead);
   // the balance-rail and front-rail bushings (red cloth) seen from the side
   rbox(mb, [-w - 0.0002, pivY, 0.012], [w + 0.0002, pivY + 0.004, 0.024], M.redFelt, 0.0005);
   // capstan: a brass screw with a rounded head
@@ -474,7 +499,7 @@ function keyStick(len: number, capZ: number, capH: number, grand: boolean, stick
     // it stood 12 mm behind and a little below
     const z = 0.496;
     const yb = 0.006;
-    cyl(mb, [0, stickTop, z], [0, 0.778 + yb, z - 0.004], 0.0011, 0.0011, 6, M.steel, false);
+    cyl(mb, [0, stickTop, z], [0, 0.778 + yb, z - 0.004], 0.0011, 0.0011, 6, M.wire, false);
     sideSlab(mb, [[z - 0.012, 0.772 + yb], [z + 0.002, 0.772 + yb], [z + 0.003, 0.794 + yb], [z - 0.008, 0.796 + yb]], -0.0055, 0.0055, M.actionWood, 0.001);
     sideSlab(mb, [[z - 0.0135, 0.773 + yb], [z - 0.011, 0.773 + yb], [z - 0.0068, 0.796 + yb], [z - 0.0095, 0.7965 + yb]], -0.0056, 0.0056, M.buckskin, 0.0004);
     // the damper lifter: a felt pad on the key's tail
@@ -567,6 +592,12 @@ interface Wire {
   col: RGBA;
   d: number;
   odd: boolean;
+  /** its key (index from A0) and string run: a sounding string's speaking length takes its live shape */
+  i: number;
+  run: StringRun;
+  /** a copper winding: the part of the speaking length it covers (fractions from the agraffe); null:
+   *  the whole string, tuning pin to hitch pin */
+  wind: [number, number] | null;
 }
 export interface PianoModel {
   kind: 'grand' | 'upright';
@@ -589,7 +620,10 @@ export interface PianoModel {
   /** the polished underside of a grand's lid (plan outline, height), in the lid's own frame: it mirrors
    *  the plate and strings (the renderer's planar reflection) */
   lidMirror?: { poly: [number, number][]; y: number };
-  prop: { base: Vec3; tipLocal: Vec3 } | null;
+  /** the lid as a slab for pointing at it (plan outline and its two faces, in the lid's own frame) */
+  lidSlab?: { poly: [number, number][]; y0: number; y1: number };
+  /** a grand's prop sticks: the long one (the lid on full stick) and the short one (half stick) */
+  props: PropStick[];
   pedals: { mesh: Mesh; pivot: Vec3 }[];
   bounds: { c: Vec3; r: number };
   floorY: number;
@@ -616,21 +650,18 @@ function wiresOf(geo: KeyGeo[]): Wire[] {
     for (const r of g.strings) {
       if (!g.wound) {
         const d = 0.00082 + 0.00036 * clamp((108 - g.midi) / 62, 0, 1);
-        out.push({ pts: [r.pin, r.a, r.b, r.hitch], col: STEEL, d, odd });
+        out.push({ pts: [r.pin, r.a, r.b, r.hitch], col: STEEL, d, odd, i: g.i, run: r, wind: null });
       } else {
         const d = 0.0018 + 0.0032 * clamp((45 - g.midi) / 24, 0, 1);
-        out.push({ pts: [r.pin, r.a, r.b, r.hitch], col: CORE, d: 0.0013, odd });
+        out.push({ pts: [r.pin, r.a, r.b, r.hitch], col: CORE, d: 0.0013, odd, i: g.i, run: r, wind: null });
         const L = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1], r.b[2] - r.a[2]);
         const e = Math.min(0.03, L * 0.04) / L;
-        out.push({ pts: [lerp3(r.a, r.b, e), lerp3(r.a, r.b, 1 - e)], col: COPPER, d, odd });
+        out.push({ pts: [lerp3(r.a, r.b, e), lerp3(r.a, r.b, 1 - e)], col: COPPER, d, odd, i: g.i, run: r, wind: [e, 1 - e] });
       }
     }
   }
   return out;
 }
-
-/** the lit glow for a sounding key */
-const VERM: RGBA = [1, 0.37, 0.22, 0.32];
 
 // ================================================================ grand
 const G = {
@@ -760,6 +791,7 @@ export function buildGrandModel(keys: KeySummary[]): PianoModel {
   }
   // ---- keybed, key slip, cheek blocks, the key frame, the open fallboard
   slab(mb, PLAN, rrect(xL, -0.022, xR, 0.66, 0.004), [], 0.648, 0.682, M.lacquer, { bevel: 0.003, topMat: M.caseRaw });
+  webs(mb, [[-0.022, 0.648], [0.66, 0.648], [0.66, 0.682], [-0.022, 0.682]], xL, xR, M.lacquer, 0.003);
   rbox(cb, [-0.612, 0.682, -0.023], [0.612, 0.708, -0.004], M.lacquer, 0.002);
   for (const s of [-1, 1]) {
     const x0 = s < 0 ? xL : 0.613;
@@ -780,7 +812,8 @@ export function buildGrandModel(keys: KeySummary[]): PianoModel {
   rbox(mb, [-0.612, 0.694, 0.52], [0.612, 0.698, 0.56], M.greenFelt, 0.0008);
   // the fallboard, open: folded back behind the keys, from rim to rim (nothing to see past its ends)
   sideSlab(cb, [[0.15, 0.73], [0.168, 0.73], [0.212, 0.862], [0.2, 0.868], [0.186, 0.866], [0.15, 0.76]], -0.669, 0.669, M.lacquer, 0.003);
-  rbox(cb, [-0.613, 0.722, 0.147], [0.613, 0.73, 0.18], M.redFelt, 0.001);
+  // (its top a hair under the fallboard's foot: the two faces met in one plane and flickered where a section cut them)
+  rbox(cb, [-0.613, 0.722, 0.147], [0.613, 0.7296, 0.18], M.redFelt, 0.001);
   // ---- the action frame: cast brackets, the hammer flange rail, wippen rail, hammer rest rail,
   //      damper guide rail and underlever rail
   {
@@ -920,7 +953,9 @@ export function buildGrandModel(keys: KeySummary[]): PianoModel {
     // damper heads (at the string's contact): treble flat felt, bass wedges (the head turned with the strings)
     for (const [name, wedge] of [['damperT', false], ['damperB', true]] as const) {
       const d = new MeshBuilder();
-      cyl(d, [0, -0.15, 0], [0, 0.012, 0], 0.0011, 0.0011, 6, M.pinNickel, false);
+      // (the wire: plain steel wire. As bright nickel the row of them, a pixel or two wide each,
+      // clipped to white under the close-up's key light and beat against the pixel grid on a phone)
+      cyl(d, [0, -0.15, 0], [0, 0.012, 0], 0.0011, 0.0011, 6, M.wire, false);
       const len = wedge ? 0.034 : 0.028;
       // the head: a block whose top is chamfered front and back to the wire's boss (grand-action-side.jpg)
       const h = len / 2;
@@ -946,9 +981,8 @@ export function buildGrandModel(keys: KeySummary[]): PianoModel {
   slab(lm, PLAN, flap, [], y0 + LID_T + 0.0008, y0 + 2 * LID_T + 0.0008, M.lacquer, { bevel: 0.006, smooth: 0.9 });
   rbox(lm, [xL + 0.02, y0 + LID_T - 0.001, LID_FOLD - 0.008], [xR - 0.06, y0 + LID_T + 0.0016, LID_FOLD + 0.008], M.brass, 0.0008);
   for (const z of [0.75, 1.25, 1.75]) cyl(lm, [xL - 0.002, y0 + 0.001, z - 0.032], [xL - 0.002, y0 + 0.001, z + 0.032], 0.0055, 0.0055, 14, M.brass);
-  const bentAt = (z: number) => outer.filter((p) => p[0] > 0).reduce((a, p) => (Math.abs(p[1] - z) < Math.abs(a[1] - z) ? p : a));
-  const pb = bentAt(0.98);
-  const prop = { base: [pb[0] - G.RIM * 0.55, G.rimTop, pb[1] + 0.02] as Vec3, tipLocal: [pb[0] - 0.09, G.rimTop, pb[1] + 0.03] as Vec3 };
+  const hinge: Vec3 = [xL, G.rimTop + 0.012, 0];
+  const props = propSticks(outer, caseOutline, hinge, y0, cb, lm);
   // (no music desk: taken off, with its rail and posts, the pins and the fallboard in plain view)
   // ---- pedals: brass, from the lyre's box
   const pedals: { mesh: Mesh; pivot: Vec3 }[] = [];
@@ -971,9 +1005,10 @@ export function buildGrandModel(keys: KeySummary[]): PianoModel {
     parts,
     wires: wiresOf(geo),
     lid: lm.build(),
-    lidHinge: [xL, G.rimTop + 0.012, 0],
+    lidHinge: hinge,
     lidMirror: { poly: lidMain.map(([x, z]): [number, number] => [x, z]), y: y0 - 0.0004 },
-    prop,
+    lidSlab: { poly: lidMain, y0, y1: y0 + LID_T },
+    props,
     pedals,
     bounds: { c: [0, 0.6, 1.0], r: 1.35 },
     floorY: 0,
@@ -1636,7 +1671,7 @@ export function buildUprightModel(keys: KeySummary[]): PianoModel {
     wires: wiresOf(geo),
     lid: null,
     lidHinge: [0, 0, 0],
-    prop: null,
+    props: [],
     pedals,
     bounds: { c: [0, 0.62, 0.28], r: 1.0 },
     floorY: 0,
@@ -1667,6 +1702,270 @@ function ribbonX(mb: MeshBuilder, path: P2[], x: number, w: number, m: Mat): voi
     }
   }
 }
+// ---------------------------------------------------------------- the grand's lid and its prop sticks
+// The lid is held up by one of two sticks: the long one (the lid wide open: "full stick") or the
+// short one ("half stick"). Grands carry two lid props, the short one often inset in the long one; the
+// short stick's cup is the one nearer the lid's edge, the long stick's further in, and a Steinway-style
+// stick is 31″ (0.79 m) long [relativekeys 2011, "Piano lid props"; luxury-pianos.com, "How to open a
+// piano lid"; Steve's Piano Service, grand hardware: "Grand Prop Stick, Steinway style, with short
+// stick inset, 31″ long"]. Here the two pivot side by side on one brass bracket inside the bentside;
+// each folds down into a felt cradle along the rim (the long one towards the tail, the short one
+// towards the keys) and swings up into its own cup.
+// A stick is a fixed length on a fixed pivot, so in its cup it holds the lid at one opening only; a
+// lid lower than that presses it down, its tip on the lid's underside (`stickSwing`). So the lid rests
+// shut, on the short stick or on the long one (ui/lid.ts `LID_RESTS`: the lid knob's three notches);
+// taken in the hand (the stage's drag) it is at any opening, standing on the shortest stick that
+// reaches it (`lidStick`), and let go it comes onto the nearest rest. The lid's opening is the
+// engine's lid parameter (post.ts: what the lid does to the sound), 0 shut … 1 on the long stick.
+/** the lid's opening on its long stick (rad): the engine's lid = 1. About 40°, as a concert grand's
+ *  full stick */
+export const LID_OPEN = 0.7;
+/** the lid's pose: a rotation by `ang` (rad) about the hinge's axis (along z, through `h`) */
+export function lidMatrix(h: Vec3, ang: number, out: Mat4 = new Float32Array(16)): Mat4 {
+  const c = Math.cos(ang);
+  const s = Math.sin(ang);
+  out[0] = c;
+  out[1] = s;
+  out[2] = 0;
+  out[3] = 0;
+  out[4] = -s;
+  out[5] = c;
+  out[6] = 0;
+  out[7] = 0;
+  out[8] = 0;
+  out[9] = 0;
+  out[10] = 1;
+  out[11] = 0;
+  out[12] = h[0] - (c * h[0] - s * h[1]);
+  out[13] = h[1] - (s * h[0] + c * h[1]);
+  out[14] = 0;
+  out[15] = 1;
+  return out;
+}
+export interface PropStick {
+  /** the pivot (the knuckle at its foot), inside the bentside a little under the rim's top */
+  foot: Vec3;
+  /** foot to the leather of its tip (m) */
+  len: number;
+  /** unit directions from the foot: folded in its cradle, and up in its cup (the lid at its rest) */
+  flat: Vec3;
+  up: Vec3;
+  /** the swing's axis: flat × up (unit) */
+  axis: Vec3;
+  /** the opening it holds the lid at (the engine's lid) */
+  rest: number;
+  /** its cup under the lid (the lid's own frame) */
+  cup: Vec3;
+  /** the stick, standing on its foot at the origin along +y, its pivot pin along z */
+  mesh: Mesh;
+}
+/** a stick's tip sits this far up into its cup (under the lid's underside, m) */
+const CUP_IN = 0.003;
+/** the bentside (x > 0) of a plan outline: x where it crosses z (it runs front to tail there) */
+function bentX(line: P2[], z: number): number {
+  for (let i = 0; i + 1 < line.length; i++) {
+    const [x0, z0] = line[i];
+    const [x1, z1] = line[i + 1];
+    if (x0 <= 0 || x1 <= 0) continue;
+    if ((z0 - z) * (z1 - z) <= 0 && z0 !== z1) return x0 + ((x1 - x0) * (z - z0)) / (z1 - z0);
+  }
+  return line.filter((p) => p[0] > 0).reduce((a, p) => (Math.abs(p[1] - z) < Math.abs(a[1] - z) ? p : a))[0];
+}
+/** the two sticks, their bracket and cradles (into the case) and their cups (into the lid) */
+function propSticks(outer: P2[], lidOutline: P2[], hinge: Vec3, yU: number, cb: MeshBuilder, lm: MeshBuilder): PropStick[] {
+  // the feet 26 mm in from the rim's inner face (the knuckle clear of the bracket), 14 mm under its
+  // top (a stick folded down lies just under the shut lid)
+  const IN = G.RIM + 0.026;
+  const footY = G.rimTop - 0.014;
+  const face = offset(outer, G.RIM);
+  const line = offset(outer, IN);
+  const out: PropStick[] = [];
+  for (const [z, rest, towards, inset] of [[0.99, 1, 1, 0.2], [0.935, HALF, -1, 0.08]] as const) {
+    const foot: Vec3 = [bentX(line, z), footY, z];
+    // the cup: level with the foot, in from the lid's edge (the long stick's 20 cm, the short one's
+    // 8 cm); the stick's length is foot to cup with the lid at the stick's rest (the long one 0.85 m:
+    // a 31″ stick holds a lid a little lower than this one's 40°)
+    const cup: Vec3 = [bentX(lidOutline, z) - inset, yU - CUP_IN, z];
+    const top = xform(lidMatrix(hinge, rest * LID_OPEN), cup);
+    const len = Math.hypot(top[0] - foot[0], top[1] - foot[1], top[2] - foot[2]);
+    const up = norm([top[0] - foot[0], top[1] - foot[1], top[2] - foot[2]]);
+    // folded: along the rim's inside (the chord to the point a stick's length away on the feet's line)
+    let zz = z;
+    let px = foot[0];
+    while (Math.hypot(px - foot[0], zz - z) < len && zz > 0.2 && zz < 2.0) {
+      zz += towards * 0.002;
+      px = bentX(line, zz);
+    }
+    const flat = norm([px - foot[0], 0, zz - z]);
+    const axis = norm(cross3(flat, up));
+    // the stick: a brass knuckle on its pivot pin, a ferrule, the lacquered shaft tapering to a brass
+    // tip with a leather pad
+    const sb = new MeshBuilder();
+    ellipsoid(sb, [0, 0, 0], [0.0105, 0.0105, 0.0105], 14, M.brass);
+    cyl(sb, [0, 0, -0.016], [0, 0, 0.016], 0.0042, 0.0042, 10, M.brass);
+    cyl(sb, [0, 0.006, 0], [0, 0.036, 0], 0.0118, 0.0116, 16, M.brass);
+    cyl(sb, [0, 0.036, 0], [0, len - 0.034, 0], 0.0114, 0.0086, 16, M.lacquer);
+    cyl(sb, [0, len - 0.034, 0], [0, len - 0.006, 0], 0.0088, 0.0094, 16, M.brass);
+    cyl(sb, [0, len - 0.006, 0], [0, len, 0], 0.0094, 0.0088, 16, M.leather);
+    const mesh = sb.build();
+    mesh.fade = true;
+    out.push({ foot, len, flat, up, axis, rest, cup, mesh });
+    // its cup under the lid: a turned brass cup the tip seats in
+    cyl(lm, [cup[0], yU - 0.0095, cup[2]], [cup[0], yU - 0.0002, cup[2]], 0.0165, 0.021, 18, M.brass);
+    // its cradle: a felt-topped block on the rim's inside, under the folded stick's upper end
+    const c: Vec3 = [foot[0] + flat[0] * (len - 0.07), footY, foot[2] + flat[2] * (len - 0.07)];
+    const fx = bentX(face, c[2]);
+    const nx = c[0] - fx;
+    const t: P2 = [flat[0] * 0.016, flat[2] * 0.016];
+    const quad: P2[] = [[fx - t[0], c[2] - t[1]], [fx + t[0], c[2] + t[1]], [c[0] - nx * 0.25 + t[0], c[2] + t[1]], [c[0] - nx * 0.25 - t[0], c[2] - t[1]]];
+    slab(cb, PLAN, quad, [], footY - 0.03, footY - 0.0118, M.lacquerSatin, { bevel: 0.002, topMat: M.redFelt });
+  }
+  // the bracket: a brass plate on the rim's inside behind the two feet, a lug out to each knuckle
+  {
+    const zs = [0.9, 1.03];
+    const quad: P2[] = [[bentX(face, zs[0]), zs[0]], [bentX(face, zs[1]), zs[1]], [bentX(face, zs[1]) - 0.004, zs[1]], [bentX(face, zs[0]) - 0.004, zs[0]]];
+    slab(cb, PLAN, quad, [], footY - 0.024, G.rimTop - 0.004, M.brass, { bevel: 0.0012 });
+    for (const p of out) cyl(cb, [bentX(face, p.foot[2]) - 0.003, footY, p.foot[2]], [p.foot[0] + 0.006, footY, p.foot[2]], 0.0065, 0.0058, 12, M.brass);
+  }
+  return out;
+}
+const cross3 = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+/** a stick swung `k` of the way from folded (0) to up (1): its direction from the foot (unit) */
+export function stickDir(p: PropStick, k: number, out: Vec3 = [0, 0, 0]): Vec3 {
+  const cosO = Math.max(-1, Math.min(1, p.flat[0] * p.up[0] + p.flat[1] * p.up[1] + p.flat[2] * p.up[2]));
+  const O = Math.acos(cosO);
+  const s = Math.sin(O) || 1;
+  const a = Math.sin((1 - k) * O) / s;
+  const b = Math.sin(k * O) / s;
+  for (let i = 0; i < 3; i++) out[i] = a * p.flat[i] + b * p.up[i];
+  return out;
+}
+const sd = [0, 0, 0] as Vec3;
+/** how far the stick's tip is over the lid's underside (m; > 0: through it), the lid at `ang` */
+function overLid(p: PropStick, k: number, h: Vec3, yU: number, ang: number): number {
+  stickDir(p, k, sd);
+  const tx = p.foot[0] + p.len * sd[0] - h[0];
+  const ty = p.foot[1] + p.len * sd[1] - h[1];
+  return -Math.sin(ang) * tx + Math.cos(ang) * ty - (yU - h[1]) + CUP_IN;
+}
+/** A stick swung `k` up, the lid at `ang`: as far up as the lid lets it. A lid lower than the
+ *  stick's top presses it down (it folds just enough to stay under the lid). */
+export function stickSwing(p: PropStick, k: number, h: Vec3, yU: number, ang: number): number {
+  if (overLid(p, k, h, yU, ang) <= 0) return k;
+  let lo = 0;
+  let hi = k;
+  for (let i = 0; i < 22; i++) {
+    const m = (lo + hi) / 2;
+    if (overLid(p, m, h, yU, ang) > 0) hi = m;
+    else lo = m;
+  }
+  return lo;
+}
+/** the stick's pose: +y along its direction, its pin along the swing's axis, at its foot */
+export function stickMatrix(p: PropStick, k: number, o: Mat4 = new Float32Array(16)): Mat4 {
+  const Y = stickDir(p, k);
+  const Z = p.axis;
+  const X = cross3(Y, Z);
+  o.set([X[0], X[1], X[2], 0, Y[0], Y[1], Y[2], 0, Z[0], Z[1], Z[2], 0, p.foot[0], p.foot[1], p.foot[2], 1]);
+  return o;
+}
+/** Points round the lid's free edge (its own frame; shut, the piano's): every 12 cm from the treble
+ *  side's straight run, near the front (where a hand lifts a grand's lid), up the bentside and round
+ *  the tail to the spine; `inset` m in from the edge (< 0: outside it), at height `y`. */
+function lidEdgePoints(pm: PianoModel, inset: number, y: number): Vec3[] {
+  const sl = pm.lidSlab;
+  if (!sl) return [];
+  const poly = sl.poly;
+  const spine = Math.min(...poly.map((q) => q[0]));
+  const out: Vec3[] = [];
+  // (the outline runs from the front of the treble side, up the bentside, round the tail, to the spine)
+  let next = 0.13;
+  let s = 0;
+  for (let i = 0; i + 1 < poly.length; i++) {
+    const [x0, z0] = poly[i];
+    const [x1, z1] = poly[i + 1];
+    if (x1 < spine + 0.1) break;
+    const l = Math.hypot(x1 - x0, z1 - z0);
+    while (l > 0 && next <= s + l) {
+      const t = (next - s) / l;
+      // (inwards: the outline turned a quarter towards the lid)
+      out.push([x0 + t * (x1 - x0) - (inset * (z1 - z0)) / l, y, z0 + t * (z1 - z0) + (inset * (x1 - x0)) / l]);
+      next += 0.12;
+    }
+    s += l;
+  }
+  return out;
+}
+/** Where a hand takes the lid (its own frame): along its free edge, 4 cm in, at the edge's middle
+ *  thickness (the tests drag the lid from there: handles3d `lidFor`). */
+export function lidHandPoints(pm: PianoModel): Vec3[] {
+  const sl = pm.lidSlab;
+  return sl ? lidEdgePoints(pm, 0.04, (sl.y0 + sl.y1) / 2) : [];
+}
+/** Where the stage's lid knob can sit (the piano's frame; they do not move with the lid): just
+ *  outside the lid's free edge, 10 cm out, on the case's side 6 cm under the rim the shut lid lies on. The stage puts the
+ *  knob on the first of them that shows on the picture: beside the lid's front corner, by the treble
+ *  side, where a hand lifts it. */
+export function lidKnobPoints(pm: PianoModel): Vec3[] {
+  const sl = pm.lidSlab;
+  return sl ? lidEdgePoints(pm, -0.1, sl.y0 - 0.06) : [];
+}
+/** Where a ray (the piano's frame: origin `o`, direction `d`) first meets the lid at opening `lid`
+ *  (the engine's): its distance along the ray and the point in the lid's own frame; null if it misses.
+ *  The lid is a slab, its plan outline between its two faces: the ray meets a face, or its side (seen
+ *  edge on, at half stick from the stage's own view, the side is most of what shows of it). */
+export function lidRay(pm: PianoModel, lid: number, o: Vec3, d: Vec3): { t: number; local: Vec3 } | null {
+  const sl = pm.lidSlab;
+  if (!sl) return null;
+  const h = pm.lidHinge;
+  const c = Math.cos(lid * LID_OPEN);
+  const s = Math.sin(lid * LID_OPEN);
+  // into the lid's own frame: the inverse rotation about the hinge
+  const ox = o[0] - h[0];
+  const oy = o[1] - h[1];
+  const ol: Vec3 = [h[0] + c * ox + s * oy, h[1] - s * ox + c * oy, o[2]];
+  const dl: Vec3 = [c * d[0] + s * d[1], -s * d[0] + c * d[1], d[2]];
+  // the stretch of the ray between the two faces' planes, in front of the camera
+  let t0 = 0;
+  let t1 = Infinity;
+  if (Math.abs(dl[1]) < 1e-12) {
+    if (ol[1] < sl.y0 || ol[1] > sl.y1) return null;
+  } else {
+    const a = (sl.y0 - ol[1]) / dl[1];
+    const b = (sl.y1 - ol[1]) / dl[1];
+    t0 = Math.max(0, Math.min(a, b));
+    t1 = Math.max(a, b);
+    if (t1 <= t0) return null;
+  }
+  const at = (t: number): Vec3 => [ol[0] + t * dl[0], Math.min(sl.y1, Math.max(sl.y0, ol[1] + t * dl[1])), ol[2] + t * dl[2]];
+  // in through a face: where the stretch starts, inside the outline
+  const P = at(t0);
+  if (t0 > 0 && inPoly([P[0], P[2]], sl.poly)) return { t: t0, local: P };
+  // else in through the side: the stretch's first crossing of the outline (its plan a segment, or
+  // a long one when the ray runs along the faces)
+  const T1 = Number.isFinite(t1) ? t1 : t0 + 100;
+  const ax = ol[0] + t0 * dl[0];
+  const az = ol[2] + t0 * dl[2];
+  const ex = (T1 - t0) * dl[0];
+  const ez = (T1 - t0) * dl[2];
+  let best = Infinity;
+  const poly = sl.poly;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [px, pz] = poly[j];
+    const qx = poly[i][0] - px;
+    const qz = poly[i][1] - pz;
+    const den = ex * qz - ez * qx;
+    if (Math.abs(den) < 1e-15) continue;
+    const u = ((px - ax) * qz - (pz - az) * qx) / den;
+    const w = ((px - ax) * ez - (pz - az) * ex) / den;
+    if (u >= 0 && u <= 1 && w >= 0 && w <= 1 && u < best) best = u;
+  }
+  if (!Number.isFinite(best)) return null;
+  const t = t0 + best * (T1 - t0);
+  return t > 0 ? { t, local: at(t) } : null;
+}
+/** a point of the lid (its own frame) where the lid at opening `lid` puts it (the piano's frame) */
+export const lidPoint = (pm: PianoModel, local: Vec3, lid: number): Vec3 => xform(lidMatrix(pm.lidHinge, lid * LID_OPEN), local);
 /** a case mesh: built like any other, marked to dissolve */
 function caseMesh(cb: MeshBuilder): Mesh {
   const m = cb.build();
@@ -1689,8 +1988,10 @@ export interface PianoPose {
   pedal: [number, number, number];
   /** the case's visibility (1 shown … 0 hidden), eased */
   caseVis: number;
+  /** each prop stick's swing (0 folded … 1 up; −1: not yet posed, it starts where the lid wants it) */
+  props: number[];
 }
-export const newPianoPose = (): PianoPose => ({ keyPos: new Float32Array(88), jack: new Float32Array(88), trip: new Uint8Array(88), pedal: [0, 0, 0], caseVis: 1 });
+export const newPianoPose = (): PianoPose => ({ keyPos: new Float32Array(88), jack: new Float32Array(88), trip: new Uint8Array(88), pedal: [0, 0, 0], caseVis: 1, props: [-1, -1] });
 
 export interface PianoIn {
   piano: PianoState;
@@ -1698,7 +1999,6 @@ export interface PianoIn {
   dt: number;
   lid: number;
   down: (m: number) => boolean;
-  sounding: (m: number) => boolean;
   lite: boolean;
   /** the case hidden (3D toggle): it dissolves over ≈ 0.35 s */
   caseHidden?: boolean;
@@ -1710,7 +2010,7 @@ export interface PianoIn {
 /** a key's action, close up: the camera beside it (on the nearer end's side), looking across the
  *  keyboard at three-quarters, a section cutting away the keys between it and that end. Returns the
  *  target, the side (+1: the treble end), the cut's x, and the extents to frame (z across, y up, m) */
-export function zoomFrame(kind: 'grand' | 'upright', midi: number): { target: Vec3; side: 1 | -1; cut: number; edge: number; w: number; h: number } {
+export function zoomFrame(kind: 'grand' | 'upright', midi: number): { target: Vec3; side: 1 | -1; cut: number; edge: number; w: number; h: number; lo: Vec3; hi: Vec3 } {
   const x = actX(midi);
   const side: 1 | -1 = x >= 0 ? 1 : -1;
   // the cut just past this key's parts (its hammer is 11–15 mm wide, the next one 13.9 mm on)
@@ -1718,13 +2018,14 @@ export function zoomFrame(kind: 'grand' | 'upright', midi: number): { target: Ve
   const edge = side * 0.85;
   // the upright: key front to strings (z −0.02…0.5), keybed to dampers (y 0.68…1.08); the grand:
   // key front to the dampers' heads (z 0…0.66), keybed to the strings (y 0.68…0.97)
-  return kind === 'upright' ? { target: [x, 0.91, 0.31], side, cut, edge, w: 0.46, h: 0.37 } : { target: [x, 0.81, 0.3], side, cut, edge, w: 0.56, h: 0.26 };
+  // `lo`, `hi`: this key's action whole, as a box (a narrow stage frames exactly that): the key's
+  // front to the damper's head (the upright: to its strings), the key's underside to the top of the
+  // damper's head (the upright: of the hammer's)
+  const half = PITCH / 2;
+  return kind === 'upright'
+    ? { target: [x, 0.91, 0.31], side, cut, edge, w: 0.46, h: 0.37, lo: [x - half, 0.69, -0.005], hi: [x + half, 1.06, 0.49] }
+    : { target: [x, 0.81, 0.3], side, cut, edge, w: 0.56, h: 0.26, lo: [x - half, 0.69, -0.005], hi: [x + half, 0.935, 0.53] };
 }
-
-const C = {
-  verm: (a: number) => ink(INK.vermilion, a),
-  amber: (a: number) => ink(INK.amber, a),
-};
 
 function ptsOf(keys: KeySummary[]): Pt[] {
   return keys.map((k) => ({ midi: k.midi, i: k.midi - 21, x: actX(k.midi), w: PITCH, L: k.lengthM, k, wound: isWound(k) }));
@@ -1770,12 +2071,11 @@ function aboutX(o: Mat4, py: number, pz: number, a: number): Mat4 {
   return trs(o, 0, py - (c * py - s * pz), pz - (s * py + c * pz), a);
 }
 
-const GLOW_HELD: RGBA = [0.95, 0.65, 0.27, 0.12];
-const GLOW_JACK: RGBA = [1, 0.37, 0.22, 0.25];
-const GLOW_DAMP: RGBA = [0.95, 0.65, 0.27, 0.18];
-const headGlow: RGBA = [1, 0.37, 0.22, 0];
-
 const FADE: RGBA = [0, 0, 0, 3];
+/** pose the piano for this frame. A played key, its action and its pedal are shown in their own
+ *  materials and by their motion alone (the key dips, the hammer flies and checks, the damper lifts):
+ *  no part is tinted for being played in 3D (the 2D views and the keyboard strip keep their
+ *  highlights). The only glow left is the case's dissolve. */
 export function posePiano(b: Batch, pm: PianoModel, si: PianoIn, pose: PianoPose): void {
   const ps = si.piano;
   stepAction(ptsOf(si.keys), ps);
@@ -1788,6 +2088,10 @@ export function posePiano(b: Batch, pm: PianoModel, si: PianoIn, pose: PianoPose
   if (cv > 0) {
     for (const s of pm.cases) b.mesh(s, null, caseGlow);
     if (pm.desk) b.mesh(pm.desk, null, caseGlow);
+  } else if (b.wantFit) {
+    // hidden, the case still counts in the framing: the picture is the same when it comes back
+    for (const s of pm.cases) b.fitAlso.push({ mesh: s, m: null });
+    if (pm.desk) b.fitAlso.push({ mesh: pm.desk, m: null });
   }
   b.mesh(pm.board);
   const grand = pm.kind === 'grand';
@@ -1801,23 +2105,25 @@ export function posePiano(b: Batch, pm: PianoModel, si: PianoIn, pose: PianoPose
   pose.pedal[2] = ease(pose.pedal[2], ps.middle, si.dt, 0.05);
   const sh = grand ? pose.pedal[0] * 0.0025 : 0;
   const muf = grand ? 0 : pose.pedal[2];
-  for (const g of pm.keys) {
+  // (in a section, from the cut backwards: the parts nearest the eye are drawn first, and hide the rest
+  // before it is shaded)
+  const back = !!si.cut && si.cut.side > 0;
+  for (let ki = 0; ki < pm.keys.length; ki++) {
+    const g = pm.keys[back ? pm.keys.length - 1 - ki : ki];
     const i = g.i;
     const held = si.down(g.midi);
     pose.keyPos[i] = ease(pose.keyPos[i], held ? 1 : 0, si.dt, held ? 0.018 : 0.04);
     const kp = pose.keyPos[i];
-    const sounding = si.sounding(g.midi);
     const hr = ps.hammer[i]; // 0 rest … 1 at the string (the stage's action state, from the engine's strikes)
-    const glow = sounding ? VERM : held ? GLOW_HELD : null;
     // the key rocks on its balance pin (front down)
     const kA = (kp * A.dip) / A.balZ;
     const R = aboutX(MS[0], A.pivY, A.balZ, -kA);
-    b.mesh(g.key, mul4(MS[1], R, trs(MS[2], g.xc + sh, 0, 0, 0)), glow);
+    b.mesh(g.key, mul4(MS[1], R, trs(MS[2], g.xc + sh, 0, 0, 0)));
     if (sh) {
       MS[9].set(g.shear);
       MS[9][12] += sh;
     }
-    b.mesh(P.stick, mul4(MS[1], R, sh ? MS[9] : g.shear), glow);
+    b.mesh(P.stick, mul4(MS[1], R, sh ? MS[9] : g.shear));
     // the linked rig: the capstan lifts the wippen; the wippen lifts the jack; the jack drives the
     // hammer through its knuckle (grand) or butt (upright) until let-off, where it trips and the
     // hammer flies free on the stage's action state (strike, rebound, check)
@@ -1839,39 +2145,37 @@ export function posePiano(b: Batch, pm: PianoModel, si: PianoIn, pose: PianoPose
     const near = si.zoomKey != null && Math.abs(g.midi - si.zoomKey) <= 10;
     if (si.lite && !near && g.midi % 2 && !held && hr < 0.05 && kp < 0.02) continue;
     const x = g.strike[0] + sh;
-    headGlow[3] = 0.6 * hr;
-    const jg = hr > 0.05 && pose.jack[i] < 0.5 ? GLOW_JACK : null;
     if (grand) {
       const W = trs(MS[3], x, G.wipY, G.wipZ, wA);
       b.mesh(P.wippen, W);
       // (tripped, the let-off button holds the jack's toe down and its top escapes towards the keys,
       // out from under the knuckle: a negative turn here)
-      b.mesh(P.jack, mul4(MS[5], W, trs(MS[4], 0, 0.004, G.jackZ - G.wipZ, -0.28 * pose.jack[i])), jg);
+      b.mesh(P.jack, mul4(MS[5], W, trs(MS[4], 0, 0.004, G.jackZ - G.wipZ, -0.28 * pose.jack[i])));
       // the repetition lever rides the wippen and, once the jack has tripped, holds the knuckle up
       b.mesh(P.rep, mul4(MS[5], W, trs(MS[4], 0, 0.028, -0.045, -0.06 * pose.jack[i] * Math.min(1, kp * 2))));
       const sA = Math.atan2(travel, G.shankLen);
       const S = trs(MS[6], x, G.hamY, G.hamZ, -sA);
       b.mesh(P.shank, S);
-      b.mesh(P.head, mul4(MS[8], S, trs(MS[7], 0, 0, G.shankLen, 0, 1, g.hy, g.hs)), hr > 0.6 ? headGlow : null);
+      b.mesh(P.head, mul4(MS[8], S, trs(MS[7], 0, 0, G.shankLen, 0, 1, g.hy, g.hs)));
       // damper: the underlever lifted by the key's tail (or the pedal's rail), the head off the strings
       if (g.damper) {
         const lift = ps.damper[i] * 0.0095;
         b.mesh(P.under, trs(MS[3], g.damper[0], G.ulY, G.ulPivotZ, lift / (G.ulPivotZ - G.damperZ)));
-        b.mesh(g.wound ? P.damperB : P.damperT, trs(MS[3], g.damper[0], g.damper[1] + 0.0012 + lift, g.damper[2], 0), ps.damper[i] > 0.3 ? GLOW_DAMP : null);
+        b.mesh(g.wound ? P.damperB : P.damperT, trs(MS[3], g.damper[0], g.damper[1] + 0.0012 + lift, g.damper[2], 0));
       }
     } else {
       const W = trs(MS[3], x, U.wipY, U.wipZ, wA);
       b.mesh(P.wippen, W);
-      b.mesh(P.jack, mul4(MS[5], W, trs(MS[4], 0, 0.006, U.jackZ - U.wipZ, -0.22 * pose.jack[i])), jg);
+      b.mesh(P.jack, mul4(MS[5], W, trs(MS[4], 0, 0.006, U.jackZ - U.wipZ, -0.22 * pose.jack[i])));
       // the soft pedal brings the hammers' rest position nearer the strings (the rail moves)
       const rest = pose.pedal[0] * 0.09;
       const hA = Math.max(rest, Math.asin(Math.min(0.95, travel / U.shank)));
       const S = trs(MS[6], x, U.buttY, U.buttZ, hA);
       b.mesh(P.shank, S);
-      b.mesh(P.head, mul4(MS[8], S, trs(MS[7], 0, U.shank, 0, 0, 1, g.hs, g.hy)), hr > 0.6 ? headGlow : null);
+      b.mesh(P.head, mul4(MS[8], S, trs(MS[7], 0, U.shank, 0, 0, 1, g.hs, g.hy)));
       if (g.damper) {
         const off = ps.damper[i];
-        b.mesh(P.damper, trs(MS[3], g.damper[0], U.dampY, U.dampZ + g.strike[2] - U.strZ, -off * 0.05), off > 0.3 ? GLOW_DAMP : null);
+        b.mesh(P.damper, trs(MS[3], g.damper[0], U.dampY, U.dampZ + g.strike[2] - U.strZ, -off * 0.05));
       }
     }
   }
@@ -1880,97 +2184,116 @@ export function posePiano(b: Batch, pm: PianoModel, si: PianoIn, pose: PianoPose
   pm.pedals.forEach((p, k) => {
     const v = k === 0 ? pose.pedal[0] : k === pm.pedals.length - 1 ? pose.pedal[1] : pose.pedal[2];
     if (pm.pedalsCase && cv <= 0) return;
-    b.mesh(p.mesh, aboutX(MS[3], p.pivot[1], p.pivot[2], -0.12 * v), pm.pedalsCase && caseGlow ? caseGlow : v > 0.3 ? PEDAL_GLOW : null);
+    b.mesh(p.mesh, aboutX(MS[3], p.pivot[1], p.pivot[2], -0.12 * v), pm.pedalsCase ? caseGlow : null);
   });
-  // the lid on its hinge, and its prop
-  if (pm.lid && cv > 0) {
-    const ang = si.lid * 0.7;
-    const h = pm.lidHinge;
-    const c = Math.cos(ang);
-    const s = Math.sin(ang);
-    // rotation about the z-parallel axis through the hinge
-    const lidM = new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, h[0] - (c * h[0] - s * h[1]), h[1] - (s * h[0] + c * h[1]), 0, 1]);
+  // the lid on its hinge, and its prop sticks
+  if (pm.lid && (cv > 0 || b.wantFit)) {
+    const ang = si.lid * LID_OPEN;
+    const lidM = lidMatrix(pm.lidHinge, ang);
+    if (b.wantFit) {
+      // framed with the lid wide open, whatever its opening now (and with the case hidden): moving the
+      // lid never moves the camera
+      b.fitAlso.push({ mesh: pm.lid, m: lidMatrix(pm.lidHinge, LID_OPEN) });
+      if (cv > 0) {
+        b.noFit.add(pm.lid);
+        for (const p of pm.props) b.noFit.add(p.mesh);
+      }
+    }
+    if (cv <= 0) return;
     b.mesh(pm.lid, lidM, caseGlow);
     // open far enough to see under, and not in a key's close-up section (which cuts the scene)
     if (pm.lidMirror && si.lid > 0.08 && !si.lite && !si.cut) b.mirrors.push({ m: lidM, poly: pm.lidMirror.poly, y: pm.lidMirror.y, k: cv, body: pm.lid });
-    if (pm.prop && si.lid > 0.03) {
-      const tip = xform(lidM, pm.prop.tipLocal);
-      propStick(b, pm.prop.base, tip, caseGlow);
-    }
+    // the stick that holds the lid at this opening swings up (≈ 0.2 s), the other folds down into its
+    // cradle; a lid lower than a stick's rest presses it down, its tip on the lid's underside
+    const hold = lidStick(si.lid);
+    const yU = pm.lidSlab!.y0;
+    pm.props.forEach((p, i) => {
+      const want = p.rest === hold ? 1 : 0;
+      const k0 = pose.props[i];
+      const k = k0 < 0 ? want : Math.abs(k0 - want) < 1e-3 ? want : ease(k0, want, si.dt, 0.07);
+      pose.props[i] = k;
+      b.mesh(p.mesh, stickMatrix(p, stickSwing(p, k, pm.lidHinge, yU, ang), MS[9]), caseGlow);
+    });
   }
 }
 
-const propCache = new Map<string, Mesh>();
-const PEDAL_GLOW: RGBA = [0.95, 0.65, 0.27, 0.15];
-function propStick(b: Batch, a: Vec3, c: Vec3, glow: RGBA | null): void {
-  const key = `${a.map((v) => v.toFixed(3))}${c.map((v) => v.toFixed(3))}`;
-  let m = propCache.get(key);
-  if (!m) {
-    const mb = new MeshBuilder();
-    const d: Vec3 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    const L = Math.hypot(...d);
-    const at = (t: number): Vec3 => [a[0] + (d[0] * t) / L, a[1] + (d[1] * t) / L, a[2] + (d[2] * t) / L];
-    cyl(mb, at(0.0), at(0.03), 0.011, 0.011, 16, M.brass);
-    cyl(mb, at(0.03), at(L - 0.03), 0.0115, 0.0085, 16, M.lacquer);
-    cyl(mb, at(L - 0.03), at(L), 0.009, 0.012, 16, M.brass);
-    m = mb.build();
-    m.fade = true;
-    if (propCache.size > 32) propCache.clear();
-    propCache.set(key, m);
-  }
-  b.mesh(m, null, glow);
-}
-
-/** the strings: wires of their real diameters (steel, copper-wound in the bass), the sounding ones
- *  glowing over them, and every sounding string's live shape (the engine's) along its speaking length */
+/** the largest excursion drawn for a vibrating string (m): the loudest string's live shape, scaled to
+ *  this (exaggerated, as no eye sees a string's real 0.1–1 mm, but a wire's own few diameters: it reads
+ *  as the wire moving, not as a line drawn beside it) */
+const STRING_SWING = 0.004;
+/** per key, this frame: the index of its live shape in the visual frame (−1: none) */
+const shapeOf = new Int32Array(88);
+/** the strings: wires of their real diameters (steel, copper-wound in the bass). A sounding string (or,
+ *  with the dampers off, a sympathetic one) is the same wire in its live shape (the engine's) along its
+ *  speaking length: in 3D a played string moves, it does not light up (no vermilion or amber over it) */
 export function pianoStrings(b: Batch, pm: PianoModel, fr: VisualFrame | null, sc: (mx: number) => number, lite: boolean, cut: { at: number; side: 1 | -1 } | null = null): void {
   // the strings are drawn over the picture (not clipped): past a section's cut, none
   const past = (x: number) => !!cut && cut.side * (x - cut.at) > 0;
-  const lv = fr?.levels;
   const sym = fr?.symLevels;
-  let lvMax = 0;
-  if (lv) for (let i = 0; i < lv.length; i++) lvMax = Math.max(lvMax, lv[i]);
   const grand = pm.kind === 'grand';
+  shapeOf.fill(-1);
+  const shapes = fr?.pianoShapes;
+  let k = 0;
+  if (shapes && shapes.midi.length) {
+    let mx = 0;
+    for (let i = 0; i < shapes.shapes.length; i++) mx = Math.max(mx, Math.abs(shapes.shapes[i]));
+    k = STRING_SWING / sc(mx);
+    for (let j = 0; j < shapes.midi.length; j++) {
+      const i = shapes.midi[j] - 21;
+      if (i < 0 || i >= 88) continue;
+      // (a sympathetic string barely stirring stays straight)
+      if (shapes.light[j] === 1 && (sym?.[i] ?? 0) < 0.03) continue;
+      shapeOf[i] = j;
+    }
+  }
   for (const w of pm.wires) {
     // (the speaking length's middle decides: [pin, agraffe, bridge, hitch] or a winding's two ends)
     const n = w.pts.length;
     const x = n === 4 ? (w.pts[1][0] + w.pts[2][0]) / 2 : (w.pts[0][0] + w.pts[n - 1][0]) / 2;
-    if (!(lite && w.odd) && !past(x)) b.wire(w.pts, w.col, w.d);
-  }
-  for (const g of pm.keys) {
-    if (past(g.strike[0])) continue;
-    const l = lv && lvMax > 0 ? Math.sqrt(lv[g.i] / lvMax) : 0;
-    const s = sym ? Math.min(1, sym[g.i]) : 0;
-    if (l <= 0.03 && s <= 0.03) continue;
-    for (const r of g.strings) {
-      if (l > 0.03) b.line([r.a, r.b], C.verm(0.12 + 0.5 * l), 1.4);
-      else b.line([r.a, r.b], C.amber(0.06 + 0.35 * s), 1.2);
+    if (past(x)) continue;
+    const j = shapeOf[w.i];
+    // the light scene leaves out every other string, but never one that is moving
+    if (j < 0) {
+      if (!(lite && w.odd)) b.wire(w.pts, w.col, w.d);
+      continue;
     }
+    b.wire(shapedWire(w, shapes!.shapes, j * shapes!.points, shapes!.points, k, grand), w.col, w.d);
   }
-  const shapes = fr?.pianoShapes;
-  if (shapes && shapes.midi.length) {
-    let mx = 0;
-    for (let i = 0; i < shapes.shapes.length; i++) mx = Math.max(mx, Math.abs(shapes.shapes[i]));
-    const scl = sc(mx);
-    const P = shapes.points;
-    for (let j = 0; j < shapes.midi.length; j++) {
-      const g = pm.keys[shapes.midi[j] - 21];
-      if (!g || past(g.strike[0])) continue;
-      const symS = shapes.light[j] === 1;
-      const rel = symS ? (sym?.[g.i] ?? 0) : 1;
-      if (symS && rel < 0.03) continue;
-      const r = g.strings[Math.floor(g.strings.length / 2)];
-      const line: Vec3[] = [];
-      for (let i = 0; i < P; i++) {
-        const q = lerp3(r.a, r.b, i / (P - 1));
-        const d = (shapes.shapes[j * P + i] / scl) * 0.012;
-        if (grand) q[1] += d;
-        else q[2] -= d;
-        line.push(q);
-      }
-      b.line(line, symS ? C.amber(Math.min(0.55, 0.1 + 0.6 * rel)) : C.verm(0.95), symS ? 1.2 : 2.2);
-    }
+}
+/** a shaped wire's points, reused from frame to frame (the batch copies them as they are added) */
+const wirePool: Vec3[] = [];
+const wirePts: Vec3[] = [];
+/** a wire with its speaking length in a live shape: `S[o … o+P)` along agraffe → bridge, `k` metres per
+ *  unit; displaced across the soundboard (a grand's strings up, an upright's towards the keys) */
+function shapedWire(w: Wire, S: Float32Array, o: number, P: number, k: number, grand: boolean): Vec3[] {
+  const r = w.run;
+  let n = 0;
+  const put = (x: number, y: number, z: number) => {
+    const q = wirePool[n] ?? (wirePool[n] = [0, 0, 0]);
+    q[0] = x;
+    q[1] = y;
+    q[2] = z;
+    wirePts[n++] = q;
+  };
+  const at = (t: number) => {
+    const u = t * (P - 1);
+    const i0 = Math.min(P - 2, Math.max(0, Math.floor(u)));
+    const f = u - i0;
+    const d = (S[o + i0] * (1 - f) + S[o + i0 + 1] * f) * k;
+    put(r.a[0] + (r.b[0] - r.a[0]) * t, r.a[1] + (r.b[1] - r.a[1]) * t + (grand ? d : 0), r.a[2] + (r.b[2] - r.a[2]) * t - (grand ? 0 : d));
+  };
+  const t0 = w.wind ? w.wind[0] : 0;
+  const t1 = w.wind ? w.wind[1] : 1;
+  if (!w.wind) put(r.pin[0], r.pin[1], r.pin[2]);
+  at(t0);
+  for (let i = 1; i < P - 1; i++) {
+    const t = i / (P - 1);
+    if (t > t0 && t < t1) at(t);
   }
+  at(t1);
+  if (!w.wind) put(r.hitch[0], r.hitch[1], r.hitch[2]);
+  wirePts.length = n;
+  return wirePts;
 }
 
 /** for clicking a key: each key's speaking length in world space (first, one per key), then its
