@@ -165,7 +165,7 @@ function parseLines(raw: string, at: number[]): LineRule[] {
       const t = head.indexOf('~');
       const p = t < 0 ? '' : head.slice(t + 1);
       const program = /^\d{1,3}$/.test(p) && Number(p) <= 127 ? Number(p) : -1;
-      return { name: dec(t < 0 ? head : head.slice(0, t)).trim().slice(0, MAX_NAME), program, seats: c < 0 ? [] : seatList(e.slice(c + 1), at) };
+      return { name: dec(t < 0 ? head : head.slice(0, t)).trim().slice(0, MAX_NAME).replace(/[\uD800-\uDBFF]$/, ''), program, seats: c < 0 ? [] : seatList(e.slice(c + 1), at) };
     });
 }
 
@@ -182,12 +182,12 @@ export function parseAddress(path: string, search: string, hash = ''): Address {
   const [route, sub] = old ? [old[1].toLowerCase(), ''] : [segs[0] ?? '', segs[1] ?? ''];
   if (route === 'measurements' || route === 'notes') a.page = route;
   else if (route === 'orchestra' || route === 'ensemble') a.orchestra = { seats: [], lines: null, keys: null };
-  else if (PIECE_PATHS[route]) {
+  else if (Object.prototype.hasOwnProperty.call(PIECE_PATHS, route)) {
     // a piece's address: its orchestra (the lines are the piece's own, set when it has loaded)
     a.piece = PIECE_PATHS[route].id;
     a.orchestra = { seats: pieceSeats(PIECE_PATHS[route]), lines: null, keys: null };
   }
-  else if (INSTRUMENT_PATHS[route]) {
+  else if (Object.prototype.hasOwnProperty.call(INSTRUMENT_PATHS, route)) {
     const [id, preset] = INSTRUMENT_PATHS[route];
     a.instrument = id;
     a.preset = id === 'piano' ? (sub === 'upright' ? 'upright' : sub === 'grand' ? 'grand' : (preset ?? null)) : null;

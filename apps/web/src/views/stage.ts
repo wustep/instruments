@@ -287,13 +287,13 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
     }
   };
   caseBtn.addEventListener('click', () => setCase(!caseHidden));
-  window.addEventListener('keydown', (e) => {
+  const insideKey = (e: KeyboardEvent) => {
     if (e.code !== 'KeyI' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || caseBtn.hidden) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     e.preventDefault();
     setCase(!caseHidden);
-  });
+  };
   // the picker: the instruments by family. Where there is no room for all of them at a size to read and
   // touch (COMPACT), one button names what is on the stage and opens them as a sheet
   const fams = GROUPS.map((g) => h('div', { class: 'fam', 'data-fam': g }, instBtns.filter((_, i) => groupOf(INSTRUMENT_IDS[i]) === g)));
@@ -304,11 +304,15 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
   const picker = h('div', { class: 'picker' }, openBtn, pop, ensBtn);
   const setOpen = (on: boolean) => {
     if (on === picker.hasAttribute('data-open')) return;
+    if (!on && pop.contains(document.activeElement)) openBtn.focus({ preventScroll: true });
     picker.toggleAttribute('data-open', on);
     document.documentElement.toggleAttribute('data-picker', on);
     openBtn.setAttribute('aria-expanded', String(on));
   };
   openBtn.addEventListener('click', () => setOpen(!picker.hasAttribute('data-open')));
+  picker.addEventListener('focusout', (e) => {
+    if (e.relatedTarget instanceof Node && !picker.contains(e.relatedTarget)) setOpen(false);
+  });
   // (shut by a touch anywhere else, and by Esc)
   const shutOutside = (e: Event) => {
     if (picker.hasAttribute('data-open') && !picker.contains(e.target as Node)) setOpen(false);
@@ -378,9 +382,9 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
   zoomBack.innerHTML = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
   zoomBack.hidden = true;
   zoomBack.addEventListener('click', () => s3?.zoomOut());
-  window.addEventListener('keydown', (e) => {
+  const zoomKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && s3 && want3d && s3.zoomed !== null) s3.zoomOut();
-  });
+  };
   const el = h('div', { class: 'view stage' }, canvas, top, knobRoom.el, knobLid.el, zoomBack);
   // the sheet music, in the instrument's place while a file is loaded and the player's page icon asks for
   // it (ui/player.ts); sheet/view.ts and VexFlow load the first time (a chunk of their own)
@@ -424,7 +428,7 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
   };
   /** the bow in the hand, on the 2D and the 3D stage (ui/hand-bow.ts) */
   const hands: HandBow[] = [];
-  window.addEventListener('blur', () => hands.forEach((hb) => hb.drop()));
+  const dropHands = () => hands.forEach((hb) => hb.drop());
   let s3: Stage3D | null = null;
   // three.js and the 3D stage load on first use (a separate chunk)
   let loading3d: Promise<void> | null = null;
@@ -531,6 +535,7 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
     if (want3d && !s3 && !loading3d) {
       loading3d = import('../ui/gl/stage3d.ts')
         .then(({ createStage3D }) => {
+          if (!mounted) return;
           s3 = createStage3D(el);
           if (!s3) {
             // WebGL2 said yes and then failed: stay in 2D
@@ -542,9 +547,11 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
           show3d();
         })
         .catch(() => {
+          if (!mounted) return;
           want3d = false;
           dimBtn.hidden = true;
-          el.classList.remove('is-3d');
+          dimBtn.setAttribute('aria-pressed', 'false');
+          show3d();
         });
     }
     show3d();
@@ -1490,6 +1497,10 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
       }
       document.addEventListener('pointerdown', shutOutside, true);
       window.addEventListener('keydown', shutEsc);
+      window.addEventListener('keydown', insideKey);
+      window.addEventListener('keydown', zoomKey);
+      window.addEventListener('blur', dropHands);
+      unsubs.push(() => window.removeEventListener('keydown', insideKey), () => window.removeEventListener('keydown', zoomKey), () => window.removeEventListener('blur', dropHands));
       unsubs.push(() => document.removeEventListener('pointerdown', shutOutside, true), () => window.removeEventListener('keydown', shutEsc));
       attach();
       unsubs.push(audio.state.on(() => attach()));
@@ -1514,6 +1525,8 @@ export function stageView(kb: KeyboardHandle, knobSlot: HTMLElement, player: Mid
     },
     unmount() {
       mounted = false;
+      dropHands();
+      (window as unknown as { __stage3d?: Stage3D | null }).__stage3d = null;
       sheet?.dispose();
       sheet = null;
       action?.close();
