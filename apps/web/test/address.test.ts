@@ -518,3 +518,20 @@ describe('a piece’s own address: /soundings', () => {
     expect(at(formatAddress(a)).orchestra!.lines![4].seats).toEqual([5]);
   });
 });
+
+describe('a piece’s own address: /falsework', () => {
+  it('keeps its address with all nineteen lines in place, until the volute is sent home', () => {
+    const pc = PIECE_PATHS.falsework;
+    const seats = pc.parts.map((p) => p.voice);
+    const a = at('/falsework?view=vector&expr=off');
+    expect(a.piece).toBe('falsework');
+    expect(a.orchestra!.seats).toEqual(seats);
+    expect(seats).toHaveLength(19);
+    a.orchestra!.lines = seats.map((name, i) => ({ name, program: -1, seats: [i] }));
+    expect(formatAddress(a)).toBe('/falsework?view=vector&expr=off');
+    a.orchestra!.seats = seats.slice(0, 18);
+    a.orchestra!.lines = a.orchestra!.lines.map((l, i) => (i === 18 ? { ...l, seats: [] } : l));
+    expect(formatAddress(a)).toMatch(/^\/orchestra\?v=1&seats=/);
+    expect(at(formatAddress(a)).orchestra!.seats).toEqual(seats.slice(0, 18));
+  });
+});

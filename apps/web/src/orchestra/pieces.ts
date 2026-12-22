@@ -11,6 +11,8 @@
 // player's play icon plays when nothing is loaded.
 //
 // Soundings (/soundings) is an original symphony by GPT-6.3 Astra (OpenAI), CC0 1.0.
+// Falsework (/falsework) is an original symphony by Claude Opus 5.6 (Anthropic), CC0 1.0: its score is text in
+// scripts/falsework, and the file is what that writes.
 // Four other files are originals: "Toward Morning", a symphonic movement, "Everything So Far", a
 // movement in 7/8, "Pass It On", a scherzo for all sixteen acoustic instruments, and "After You", a tango for
 // twelve, written for them by Fable 5.2 (Anthropic's Claude) in 2026 and given to the public domain
@@ -44,7 +46,7 @@ export interface Piece {
    *  part's `gain` (dB, its engine's volume) where it stands out of the balance the score asks for
    *  (scripts/levels-pieces.ts measures both) */
   gain?: number;
-  /** a short address of its own (/symphony, /everything, /passiton, /tango, /seeds, /soundings): the page opens on its orchestra, the piece loaded
+  /** a short address of its own (/symphony, /everything, /passiton, /tango, /seeds, /soundings, /falsework): the page opens on its orchestra, the piece loaded
    *  (address.ts PIECE_PATHS; vercel.json rewrites it to the page) */
   path?: string;
   /** a piece with no file, made as it plays from a seed (orchestra/seeds.ts; `file` and `sha256` are
@@ -273,6 +275,20 @@ export const PIECES: Piece[] = [
       { voice: 'cello', lines: [12] },
       { voice: 'bass', lines: [13], gain: 2 },
     ],
+  },
+  {
+    id: 'falsework',
+    composer: 'Claude Opus 5.6',
+    title: 'Falsework',
+    file: 'opus-falsework.mid',
+    source: 'https://github.com/wustep/instruments#license',
+    credit: 'Falsework, a symphony in four movements for nineteen players (11 minutes 45 seconds). Falsework is the timber that holds up an arch until the arch can hold itself. Two Banks gives each side of a river its own theme, one the other’s mirror image, and tries once to join them. Centering puts up the scaffolding: a scherzo on a hammered ground of ten notes. In The Gap the two sides lean out until a tritone is left between them, and the volute, silent until then, is the keystone. Striking the Centres knocks the ground away, blow by blow, and what it held up stands in E major. Every acoustic instrument here but the piano, with the volute. Written for these instruments by Claude Opus 5.6 (Anthropic), 2026. CC0 1.0: given to the public domain.',
+    sha256: 'e6306985094a16f83ad0ce0b0c92b54251fbfd1a1de321d5f84cf9678071b8f9',
+    // (measured at −27.1 LUFS on the bus. The score is written in loudness, part by part, from each
+    // instrument as measured here (scripts/falsework/speak.json): no part needs a level of its own)
+    gain: 5.6,
+    path: 'falsework',
+    parts: (['flute', 'oboe', 'clarinet', 'bassoon', 'horn', 'horn', 'trumpet', 'trumpet', 'trombone', 'tuba', 'timpani', 'glockenspiel', 'harp', 'violin', 'violin', 'viola', 'cello', 'bass', 'volute'] as const).map((voice, i) => ({ voice, lines: [i] })),
   },
 ];
 
