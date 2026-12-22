@@ -2235,7 +2235,7 @@ test('orchestra: a piece from the menu puts its ensemble on the stage, in 2D and
   await page.locator('.score-btn').click();
   const menu = page.locator('.score-menu');
   await expect(menu).toBeVisible();
-  await expect(menu.locator('.sm-item')).toHaveCount(12);
+  await expect(menu.locator('.sm-item')).toHaveCount(13);
   // (a credit, minimal, to the notes)
   await expect(menu.locator('.sm-credit')).toHaveText(/public domain · Mutopia/);
   await menu.locator('.sm-item').first().click();
@@ -2322,7 +2322,7 @@ test('the pieces are in the player’s overlay, with play and open: one icon, th
     await expect(menu, mode).toBeVisible();
     await expect(player.locator('.score-menu'), mode).toHaveCount(1);
     await expect(btn, mode).toHaveAttribute('aria-expanded', 'true');
-    await expect(menu.locator('.sm-item'), mode).toHaveCount(12);
+    await expect(menu.locator('.sm-item'), mode).toHaveCount(13);
     const m = await box(menu);
     expect(m.y, mode).toBeGreaterThanOrEqual(b.y + b.height);
     expect(m.y, mode).toBeLessThan(b.y + b.height + 10);
@@ -2332,6 +2332,8 @@ test('the pieces are in the player’s overlay, with play and open: one icon, th
     expect(m.x + m.width, mode).toBeLessThanOrEqual(view.width - 4);
     expect(m.y + m.height, mode).toBeLessThanOrEqual(view.height);
     for (const it of await menu.locator('.sm-item, .sm-credit').all()) {
+      // (thirteen pieces are taller than a phone: the menu scrolls inside itself)
+      await it.scrollIntoViewIfNeeded();
       const r = await box(it);
       expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.score-menu'), [r.x + r.width / 2, r.y + r.height / 2]), `${mode}: nothing over the menu`).toBe(true);
     }

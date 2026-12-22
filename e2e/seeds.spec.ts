@@ -219,9 +219,9 @@ test('another seed is one tap: the address follows and a reload keeps it; /seeds
   await expect.poll(async () => (await state(page)).seed).not.toBe(playing);
   await expect.poll(async () => (await state(page)).playing, { timeout: 30_000 }).toBe(true);
   await page.evaluate(() => (window as any).__player.stop());
-  // the pieces menu: the last of them, with its instruments
+  // the pieces menu: the eleventh of them, with its instruments
   await page.locator('.player .pl-pieces').click();
-  const last = page.locator('.score-menu .sm-item').last();
+  const last = page.locator('.score-menu .sm-item').nth(10);
   await expect(last).toHaveAttribute('data-piece', 'seeds');
   await expect(last).toContainText('Fable 5.2');
   await expect(last).toContainText('Seeds');
