@@ -17,7 +17,7 @@ const ONLY = opt('--only', '').split(',').filter(Boolean);
 const B = Number(opt('--block', '64'));
 const JSON_OUT = opt('--json', '');
 const eng = (await import(pathToFileURL(ENGINE).href)) as typeof import('../packages/engine/src/core/index.ts');
-const NOTE: Record<string, number> = { grand: 61, upright: 61, violin: 73, viola: 61, cello: 49, bass: 37, flute: 73, oboe: 73, clarinet: 61, bassoon: 49, horn: 61, trumpet: 67, trombone: 49, timpani: 45 };
+const NOTE: Record<string, number> = { grand: 61, upright: 61, violin: 73, viola: 61, cello: 49, bass: 37, flute: 73, oboe: 73, clarinet: 61, bassoon: 49, horn: 61, trumpet: 67, trombone: 49, timpani: 45, harp: 62, tuba: 41, glockenspiel: 85, volute: 61 };
 const db = (x: number) => 20 * Math.log10(Math.max(1e-15, x));
 const out: Record<string, unknown> = {};
 for (const [name, m] of Object.entries(NOTE)) {

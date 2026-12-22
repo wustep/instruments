@@ -570,6 +570,8 @@ export class HarpCore implements InstrumentCore {
   private oL = new Float64Array(64);
   private oR = new Float64Array(64);
   private buf = new Float64Array(64);
+  private contact: Float64Array[];
+  private contactLeft = new Int32Array(HARP_STRINGS);
   private gain = 1;
   /** the last plucked string's pull on the board, since its pluck */
   private tr = new Float32Array(TRACE);
@@ -581,6 +583,7 @@ export class HarpCore implements InstrumentCore {
 
   constructor(opts: { sampleRate: number; params?: Partial<HarpParams>; dry?: boolean; player?: number }) {
     this.fs = opts.sampleRate;
+    this.contact = Array.from({ length: HARP_STRINGS }, () => new Float64Array(Math.round(0.003 * this.fs)));
     this.dry = !!opts.dry;
     this.V = { ...HARP_VOICE, ...opts.params?.voice };
     this.params = { pluck: this.V.beta, finger: 1, damp: 0, resonance: 1, human: 1, own: 1, pedalD: 0, pedalC: 0, pedalB: 0, pedalE: 0, pedalF: 0, pedalG: 0, pedalA: 0, room: 0.3, volume: 1, ...opts.params };
@@ -865,11 +868,39 @@ export class HarpCore implements InstrumentCore {
     return best;
   }
 
+  /** The finger takes up the old vibration over 3 ms. Let the part it absorbs
+   *  finish those few samples at its own pitch, including both polarisations. */
+  private catchString(i: number): void {
+    const out = this.contact[i];
+    const n = out.length;
+    const left = this.contactLeft[i];
+    if (left) out.copyWithin(0, n - left);
+    out.fill(0, left);
+    for (let p = 0; p < 2; p++) {
+      const count = p ? this.liveP[i] : this.live[i];
+      const o = i * (p ? NPOL : MAXP_WIRE);
+      const a = p ? this.s1 : this.c1, b = p ? this.s2 : this.c2;
+      for (let j = o; j < o + count; j++) {
+        let x = p ? this.z1[j] : this.y1[j];
+        let y = p ? this.z2[j] : this.y2[j];
+        for (let t = 0; t < n; t++) {
+          const next = a[j] * x - b[j] * y;
+          y = x;
+          x = next;
+          const u = t / n;
+          out[t] += x * (1 - REPLUCK_KEEP) * (1 - u * u * (3 - 2 * u));
+        }
+      }
+    }
+    this.contactLeft[i] = n;
+  }
+
   /** Pluck a string: its partials are set going (on top of a little of what it was doing: the finger on it). */
   private pluck(i: number, velocity: number): void {
     const V = this.V;
     const P = this.params;
     const fs = this.fs;
+    if (this.live[i]) this.catchString(i);
     // (a string plucked on its way to another pitch is plucked there: the disc has closed)
     this.pitch[i] = this.pitchTo[i];
     this.stopRate[i] = 0;
@@ -1191,6 +1222,7 @@ export class HarpCore implements InstrumentCore {
     this.y2.fill(0);
     this.z1.fill(0);
     this.z2.fill(0);
+    this.contactLeft.fill(0);
     this.liveP.fill(0);
     this.live.fill(0);
     this.level.fill(0);
@@ -1327,6 +1359,12 @@ export class HarpCore implements InstrumentCore {
           lp--;
         }
         this.liveP[i] = lp;
+      }
+      const left = this.contactLeft[i];
+      if (left) {
+        const tail = this.contact[i];
+        for (let t = 0; t < n && t < left; t++) buf[t] += tail[tail.length - left + t];
+        this.contactLeft[i] = Math.max(0, left - n);
       }
       if (i < WIRES && this.bzGain[i] > 0) {
         // the rattle against the disc: the string's swing (its low partials) past the limit is cut short

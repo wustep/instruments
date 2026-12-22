@@ -246,6 +246,9 @@ class Voice {
   pressT = 0;
   pTau = 0.04;
   pDrive = 0.5;
+  lastDrive = 0;
+  lastJet = 0;
+  jetRamp = 0;
   pTurb = 0.05;
   chiff = 0;
   tongueAmp = 0;
@@ -574,6 +577,9 @@ export class VoluteCore implements InstrumentCore {
     v.gripT = 1;
     v.gripTau = V.gripSlow + (V.gripFast - V.gripSlow) * x;
     // pipe: the pallet opens
+    // Reopening a sounding pipe resets the attack boost. A step in the jet flow
+    // becomes an impulse in its radiated derivative, especially on the low pipes.
+    v.jetRamp = v.pOn ? Math.round(0.002 * this.fs) : 0;
     v.pOn = true;
     v.pressT = 1;
     v.pTau = 0.05 - 0.03 * x;
@@ -812,6 +818,9 @@ export class VoluteCore implements InstrumentCore {
     v.chiff *= Math.exp(-dt / 0.035);
     const chiff = 0.12 * v.chiff * u;
     const jk = v.jk * (1 + v.boost * Math.exp(-since / v.boostTau));
+    let drive = v.lastDrive, jetGain = v.lastJet;
+    // Follow the closing pallet sample by sample too, through the breath's decay.
+    if (!v.pressT && !v.jetRamp) v.jetRamp = n;
     const off = V.jetOffset;
     const tOff = Math.tanh(off);
     const bore = v.bore;
@@ -853,7 +862,15 @@ export class VoluteCore implements InstrumentCore {
       jet[w & (JB - 1)] = v.jLpY;
       const jd = jet[(w - ji) & (JB - 1)] * (1 - jf) + jet[(w - ji - 1) & (JB - 1)] * jf;
       // the jet split at the lip: a saturating flow law, the lip off the jet's centre
-      const q = u * (Math.tanh((jk * jd) / (u + 0.06) + off) - tOff);
+      if (v.jetRamp > 0) {
+        drive += (u - drive) / v.jetRamp;
+        jetGain += (jk - jetGain) / v.jetRamp;
+        v.jetRamp--;
+      } else {
+        drive = u;
+        jetGain = jk;
+      }
+      const q = drive * (Math.tanh((jetGain * jd) / (drive + 0.06) + off) - tOff);
       bore[w & (PB - 1)] = q - (R_MOUTH / (1 + V.vortex * Math.abs(y))) * y;
       const dr = r - v.rPrev;
       v.rPrev = r;
@@ -868,6 +885,8 @@ export class VoluteCore implements InstrumentCore {
       const a = r < 0 ? -r : r;
       if (a > peak) peak = a;
     }
+    v.lastDrive = drive;
+    v.lastJet = jetGain;
     v.pLevel = Math.max(peak, v.pLevel * 0.9);
     if (v.pressT === 0 && v.press === 0 && v.pLevel < 1e-7) {
       v.pOn = false;

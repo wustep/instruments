@@ -154,17 +154,19 @@ export function pedal(name: string, title: string, onValue: (v: number) => void)
   el.addEventListener('pointerup', up);
   el.addEventListener('pointercancel', up);
   el.addEventListener('lostpointercapture', up);
+  el.addEventListener('blur', up);
+  window.addEventListener('blur', up);
   el.addEventListener('keydown', (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
+    if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       e.stopPropagation();
-      press(1);
+      if (!e.repeat) press(1);
     }
   });
   el.addEventListener('keyup', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
-      e.stopPropagation();
-      press(0);
+      if (held) e.stopPropagation();
+      up();
     }
   });
   return {

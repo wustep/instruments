@@ -13,6 +13,14 @@ const at = (url: string, hash = '') => {
 };
 
 describe('the address', () => {
+  it('ignores unknown paths and keeps long line names safe to encode again', () => {
+    for (const path of ['/constructor', '/__proto__']) expect(at(path)).toEqual(emptyAddress());
+    const name = 'x'.repeat(79);
+    const a = at('/orchestra?seats=violin&lines=' + name + '🎻:1');
+    expect(a.orchestra?.lines?.[0].name).toBe(name);
+    expect(at(formatAddress(a))).toEqual(a);
+  });
+
   it('round-trips an Orchestra setup: duplicates, many to many, by name, program or place, silent lines, the keys, the look, the expression', () => {
     const a: Address = {
       ...emptyAddress(),

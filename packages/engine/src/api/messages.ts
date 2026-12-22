@@ -139,7 +139,7 @@ export interface TimpaniVisual {
 }
 
 export type FromProcessor =
-  | { type: 'error'; message: string }
+  | { type: 'error'; message: string; fatal?: boolean }
   /** the notes actually sounding, by the instrument's own allocation; posted when it changes */
   | { type: 'sounding'; notes: number[] }
   | { type: 'ready'; sampleRate: number; initMs: number; instrument: InstrumentId; params: Record<string, unknown>; modeFreqs: number[]; keys: KeySummary[] }
