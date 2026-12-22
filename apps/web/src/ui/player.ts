@@ -26,7 +26,7 @@ import { tidyName } from '../orchestra/rules.ts';
 import { familyOf, seatNames, sectionName, type Family, type Section } from '../orchestra/sections.ts';
 import { onTheme } from '../themes/index.ts';
 import { voiceGlyph } from './controls.ts';
-import { h } from './dom.ts';
+import { h, menuKeys } from './dom.ts';
 import { BOW_LOOK, type InstrumentId } from '@piano-model/engine';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -142,6 +142,7 @@ export class MidiPlayer {
   private pos = 0;
   private pos0 = 0;
   private t0 = 0;
+  private playRequest = 0;
   private timer = 0;
   private raf = 0;
   playing = false;
@@ -214,6 +215,18 @@ export class MidiPlayer {
     this.fill = h('i', { class: 'pl-fill' });
     // (the hairline has no tooltip: its fill says where the file is; it still scrubs)
     this.bar = h('div', { class: 'pl-bar', role: 'slider', 'aria-label': 'Position', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0', tabindex: '0' }, this.fill);
+    this.bar.addEventListener('keydown', (e) => {
+      if (!this.song || this.song.stream || e.altKey || e.metaKey || e.ctrlKey) return;
+      const t = this.position;
+      const step = Math.min(5, this.length / 100);
+      const positions: Record<string, number> = {
+        ArrowRight: t + step, ArrowUp: t + step, ArrowLeft: t - step, ArrowDown: t - step,
+        PageUp: t + this.length / 10, PageDown: t - this.length / 10, Home: 0, End: this.length,
+      };
+      if (typeof positions[e.key] !== 'number') return;
+      e.preventDefault();
+      this.seek(positions[e.key]);
+    });
     this.bar.addEventListener('pointerdown', (e) => {
       if (!this.song || this.song.stream) return;
       const r = this.bar.getBoundingClientRect();
@@ -291,7 +304,7 @@ export class MidiPlayer {
       const b = h('button', { class: 'sm-item', type: 'button', role: 'menuitem', 'data-piece': pc.id }, h('span', { class: 'sm-who' }, pc.composer), h('span', { class: 'sm-what' }, pc.title), lineupGlyphs(pc.parts.map((q) => q.voice)));
       b.setAttribute('aria-label', `${pc.composer}, ${pc.title}: ${pc.parts.map((q) => VOICE_INFO[q.voice].label).join(', ')}`);
       b.addEventListener('click', () => {
-        this.closePieces();
+        this.closePieces(true);
         void this.loadPiece(i).catch((e) => console.warn('piece:', e));
       });
       return b;
@@ -300,6 +313,7 @@ export class MidiPlayer {
     const credit = h('a', { class: 'sm-credit', href: '/notes', 'data-route': 'notes' }, 'public domain · Mutopia, Fable, Astra, Opus');
     credit.addEventListener('click', () => this.closePieces());
     const m = h('div', { class: 'score-menu', role: 'menu', 'aria-label': 'Pieces' }, ...items, credit);
+    menuKeys(m, [...items, credit], () => this.closePieces(true));
     this.el.append(m);
     const r = this.piecesBtn.getBoundingClientRect();
     const pr = this.el.getBoundingClientRect();
@@ -361,6 +375,7 @@ export class MidiPlayer {
     const at = this.clock ? this.clock.written(this.pos) : this.pos;
     this.perform();
     this.pos = Math.min(this.length, this.clock ? this.clock.on(at) : at);
+    this.paint();
     if (was) void this.play();
     this.autoSubs.forEach((cb) => cb());
   }
@@ -654,12 +669,14 @@ export class MidiPlayer {
   }
 
   async play(): Promise<void> {
-    if (!this.song) return;
+    if (!this.song || this.playing) return;
+    // Another Play, a pause or a Stop can arrive before the engines do.
+    const request = ++this.playRequest;
     await audio.start().catch(() => undefined);
     const ctx = audio.ctx;
-    if (!ctx || !audio.piano) return;
+    if (!ctx || !audio.piano || request !== this.playRequest) return;
     if (ensemble.active) await ensemble.ensureEngines();
-    if (!this.song) return;
+    if (request !== this.playRequest) return;
     this.window(this.pos);
     const ev = this.events;
     if (this.pos >= this.length) this.pos = 0;
@@ -732,6 +749,7 @@ export class MidiPlayer {
   }
 
   pause(): void {
+    this.playRequest++;
     if (!this.playing) return;
     this.pos = this.heardPos();
     this.playing = false;
@@ -772,7 +790,8 @@ export class MidiPlayer {
   private paint(): void {
     const f = this.song && this.length > 0 ? Math.min(1, this.heardPos() / this.length) : 0;
     this.fill.style.transform = `scaleX(${f})`;
-    this.bar.setAttribute('aria-valuenow', String(Math.round(f * 100)));
+    const percent = String(Math.round(f * 100));
+    if (this.bar.getAttribute('aria-valuenow') !== percent) this.bar.setAttribute('aria-valuenow', percent);
     this.glow();
   }
 

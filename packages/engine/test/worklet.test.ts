@@ -62,6 +62,27 @@ describe('AudioWorklet processor (fake global scope)', () => {
     expect(of(p, 'sounding').at(-1).notes).toEqual([]);
   });
 
+  it('a new seat on a running context can schedule before its first quantum', () => {
+    g.currentFrame = 480000;
+    const p = new Ctor({ processorOptions: { instrument: 'flute' } });
+    p.port.deliver({ type: 'event', time: 10.1, event: { type: 'noteOn', midi: 72, velocity: 90 } });
+    expect(run(p, 36).peak).toBe(0);
+    expect(run(p, 50).peak).toBeGreaterThan(0.001);
+    expect(of(p, 'sounding').at(-1).notes).toEqual([72]);
+  });
+
+  it('a second Stop preserves an immediate expression reset and drops future swells', () => {
+    const p = new Ctor({ processorOptions: { instrument: 'flute' } });
+    const cc = (value: number, time?: number) => p.port.deliver({ type: 'event', time, event: { type: 'control', cc: 1, value } });
+    cc(0.1);
+    run(p, 2);
+    cc(-1);
+    cc(0.2, g.currentFrame / 48000 + 0.05);
+    p.port.deliver({ type: 'clearScheduled' });
+    run(p, 30);
+    expect((p as any).core.expression).toBe(1);
+  });
+
   it('visual frames when asked; the piano streams a watched key', () => {
     const p = new Ctor({ processorOptions: { instrument: 'piano' } });
     expect(of(p, 'ready').length).toBe(1);
@@ -123,6 +144,8 @@ describe('AudioWorklet processor (fake global scope)', () => {
     const errs = of(p, 'error');
     expect(errs.length).toBe(1);
     expect(errs[0].message).toMatch(/boom/);
+    p.port.deliver({ type: 'dispose' });
+    expect(p.process([], [[new Float32Array(128)]])).toBe(false);
   });
 });
 

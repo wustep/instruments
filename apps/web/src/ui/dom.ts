@@ -114,3 +114,22 @@ export function fitCanvas(c: HTMLCanvasElement): { ctx: CanvasRenderingContext2D
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   return { ctx, w, h: hh };
 }
+
+/** Move within a vertical menu. Return to its trigger before Tab moves on
+ *  so the next stop follows the trigger even if the menu lives on body. */
+export function menuKeys(menu: HTMLElement, items: HTMLElement[], close: () => void): void {
+  menu.addEventListener('keydown', (e) => {
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const n = items.length;
+    if (e.key === 'Tab' || e.key === 'Escape') {
+      e.stopPropagation();
+      close();
+      return;
+    }
+    if (i < 0) return;
+    const next = e.key === 'ArrowDown' ? (i + 1) % n : e.key === 'ArrowUp' ? (i + n - 1) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    items[next].focus();
+  });
+}

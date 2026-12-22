@@ -11,7 +11,7 @@ import type { MidiSong } from '../midi-file.ts';
 import type { Plan, Voice as Instrument } from '../orchestra/assign.ts';
 import { onTheme } from '../themes/index.ts';
 import { voiceGlyph } from '../ui/controls.ts';
-import { h } from '../ui/dom.ts';
+import { h, menuKeys } from '../ui/dom.ts';
 import { barAt, beatsOf, buildScore, soundingAt, type Bar, type Entry, type Score, type StaffPlan } from './score.ts';
 import { firstPart, partsOf, SCORE_MOST, type SheetPart } from './parts.ts';
 
@@ -485,6 +485,7 @@ export function createSheet(el: HTMLElement, host: SheetHost): Sheet {
       items.unshift(b);
     }
     menu = h('div', { class: 'sheet-menu', role: 'menu', 'aria-label': 'Parts' }, ...items);
+    menuKeys(menu, items, () => closeMenu(true));
     el.append(menu);
     const r = partBtn.getBoundingClientRect();
     const er = el.getBoundingClientRect();

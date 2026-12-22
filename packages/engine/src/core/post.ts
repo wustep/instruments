@@ -14,29 +14,47 @@ export class BiquadChain {
   n = 0;
   c = new Float64Array(0);
   s = new Float64Array(0);
-  set(sections: number[][]): void {
+  private target = new Float64Array(0);
+  private remaining = 0;
+
+  /** A live lid move keeps the filter histories and glides the two shelves to their new coefficients. */
+  set(sections: number[][], rampFrames = 0): void {
     const n = sections.length;
     if (n !== this.n) {
       this.n = n;
       this.c = new Float64Array(n * 5);
       this.s = new Float64Array(n * 4);
+      this.target = new Float64Array(n * 5);
+      rampFrames = 0;
     }
-    for (let i = 0; i < n; i++) for (let j = 0; j < 5; j++) this.c[i * 5 + j] = sections[i][j];
+    for (let i = 0; i < n; i++) this.target.set(sections[i], i * 5);
+    this.remaining = rampFrames;
+    if (!rampFrames) this.c.set(this.target);
   }
   process(L: Float64Array, R: Float64Array, len: number): void {
     const c = this.c;
     const s = this.s;
     for (let i = 0; i < this.n; i++) {
-      const b0 = c[i * 5];
-      const b1 = c[i * 5 + 1];
-      const b2 = c[i * 5 + 2];
-      const a1 = c[i * 5 + 3];
-      const a2 = c[i * 5 + 4];
+      let b0 = c[i * 5];
+      let b1 = c[i * 5 + 1];
+      let b2 = c[i * 5 + 2];
+      let a1 = c[i * 5 + 3];
+      let a2 = c[i * 5 + 4];
+      const ramp = Math.min(len, this.remaining);
+      const k = i * 5;
       let l1 = s[i * 4];
       let l2 = s[i * 4 + 1];
       let r1 = s[i * 4 + 2];
       let r2 = s[i * 4 + 3];
       for (let t = 0; t < len; t++) {
+        if (t < ramp) {
+          const u = (t + 1) / this.remaining;
+          b0 = c[k] + (this.target[k] - c[k]) * u;
+          b1 = c[k + 1] + (this.target[k + 1] - c[k + 1]) * u;
+          b2 = c[k + 2] + (this.target[k + 2] - c[k + 2]) * u;
+          a1 = c[k + 3] + (this.target[k + 3] - c[k + 3]) * u;
+          a2 = c[k + 4] + (this.target[k + 4] - c[k + 4]) * u;
+        }
         const xl = L[t];
         const yl = b0 * xl + l1;
         l1 = b1 * xl - a1 * yl + l2;
@@ -48,13 +66,23 @@ export class BiquadChain {
         r2 = b2 * xr - a2 * yr;
         R[t] = yr;
       }
+      if (ramp) {
+        c[k] = b0;
+        c[k + 1] = b1;
+        c[k + 2] = b2;
+        c[k + 3] = a1;
+        c[k + 4] = a2;
+      }
       s[i * 4] = Math.abs(l1) < 1e-25 ? 0 : l1;
       s[i * 4 + 1] = Math.abs(l2) < 1e-25 ? 0 : l2;
       s[i * 4 + 2] = Math.abs(r1) < 1e-25 ? 0 : r1;
       s[i * 4 + 3] = Math.abs(r2) < 1e-25 ? 0 : r2;
     }
+    this.remaining = Math.max(0, this.remaining - len);
   }
   reset(): void {
+    this.remaining = 0;
+    this.c.set(this.target);
     this.s.fill(0);
   }
 }
@@ -133,6 +161,10 @@ export class Room {
    *  room glides there (~80 ms), so dragging the room's edge moves the reflections instead of
    *  jumping them (each jump of a delay is a click) */
   private erT: Float64Array[] = [];
+  private erDelays: Float64Array[] = [];
+  private erSteps: Float64Array[] = [];
+  private dl = new Float64Array(16);
+  private dlStep = new Float64Array(16);
   private lenT = new Float64Array(16);
   private preT = 1;
   private wetNow = -1;
@@ -276,6 +308,8 @@ export class Room {
       this.erD1R = Float64Array.from(targets[1]);
       this.erD2L = Float64Array.from(targets[2]);
       this.erD2R = Float64Array.from(targets[3]);
+      this.erDelays = [this.erD1L, this.erD1R, this.erD2L, this.erD2R];
+      this.erSteps = targets.map((a) => new Float64Array(a.length));
     }
     this.erG1L = Float64Array.from(t1.map((t) => t[2]));
     this.erG1R = Float64Array.from(t1.map((t) => t[3]));
@@ -314,14 +348,19 @@ export class Room {
     // glide towards a new room (~80 ms): delays move, never jump
     if (!this.glide) this.glide = 1 / (0.08 * this.fs);
     const kg = 1 - Math.exp(-len * this.glide);
-    const cur = [this.erD1L, this.erD1R, this.erD2L, this.erD2R];
+    // Store the end of the glide and read back along it inside the block. Even a smooth
+    // drag can otherwise skip several samples of a reflection at each block boundary.
     for (let a = 0; a < 4; a++) {
-      const c = cur[a];
-      const tg = this.erT[a];
-      for (let j = 0; j < c.length; j++) c[j] += (tg[j] - c[j]) * kg;
+      const c = this.erDelays[a], tg = this.erT[a], step = this.erSteps[a];
+      for (let j = 0; j < c.length; j++) {
+        const delta = (tg[j] - c[j]) * kg;
+        step[j] = delta / len;
+        c[j] += delta;
+      }
     }
-    for (let i = 0; i < N; i++) this.len[i] += (this.lenT[i] - this.len[i]) * kg;
-    this.preLen += (this.preT - this.preLen) * kg;
+    const preDelta = (this.preT - this.preLen) * kg;
+    const preStep = preDelta / len;
+    this.preLen += preDelta;
     if (this.wetNow < 0) this.wetNow = wet;
     const wet0 = this.wetNow;
     this.wetNow += (wet - this.wetNow) * kg;
@@ -344,8 +383,12 @@ export class Room {
     const [k1, k2] = this.erK;
     const lowA = this.lowA;
     // delay modulation: ±0.17 ms, a different slow rate per line; updated once per block
-    const dl = new Float64Array(N);
+    const dl = this.dl, dlStep = this.dlStep;
+    const [s1L, s1R, s2L, s2R] = this.erSteps;
     for (let i = 0; i < N; i++) {
+      const delta = (this.lenT[i] - this.len[i]) * kg;
+      dlStep[i] = delta / len;
+      this.len[i] += delta;
       this.modPh[i] += this.modRate[i] * len;
       dl[i] = this.len[i] + 8 * Math.sin(this.modPh[i]);
     }
@@ -388,14 +431,15 @@ export class Room {
       // ---- early reflections
       erBuf[this.erI] = x;
       const w = this.erI;
+      const back = len - 1 - t;
       let e1L = 0, e1R = 0, e2L = 0, e2R = 0;
       for (let j = 0; j < d1L.length; j++) {
-        e1L += g1L[j] * tap(erBuf, w, d1L[j]);
-        e1R += g1R[j] * tap(erBuf, w, d1R[j]);
+        e1L += g1L[j] * tap(erBuf, w, d1L[j] - back * s1L[j]);
+        e1R += g1R[j] * tap(erBuf, w, d1R[j] - back * s1R[j]);
       }
       for (let j = 0; j < d2L.length; j++) {
-        e2L += g2L[j] * tap(erBuf, w, d2L[j]);
-        e2R += g2R[j] * tap(erBuf, w, d2R[j]);
+        e2L += g2L[j] * tap(erBuf, w, d2L[j] - back * s2L[j]);
+        e2R += g2R[j] * tap(erBuf, w, d2R[j] - back * s2R[j]);
       }
       this.erI = this.erI + 1 === eN ? 0 : this.erI + 1;
       const lp = this.erLp;
@@ -408,7 +452,7 @@ export class Room {
       // ---- late: predelay, input diffusion
       const pre = this.pre;
       const pi = this.preI;
-      let rp = pi - this.preLen;
+      let rp = pi - (this.preLen - back * preStep);
       if (rp < 0) rp += pre.length;
       if (rp >= pre.length) rp -= pre.length;
       const r0 = rp | 0;
@@ -430,7 +474,7 @@ export class Room {
       for (let i = 0; i < N; i++) {
         const line = lines[i];
         const ln = line.length;
-        let p = wi[i] - dl[i];
+        let p = wi[i] - (dl[i] - back * dlStep[i]);
         if (p < 0) p += ln;
         if (p >= ln) p -= ln;
         const i0 = p | 0;

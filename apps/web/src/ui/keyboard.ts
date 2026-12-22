@@ -203,6 +203,14 @@ export function createKeyboard(): KeyboardHandle {
     const vel = Math.round(28 + 96 * Math.pow(depth, 0.8));
     return { midi: Number(k.dataset.midi), vel };
   };
+  // Two fingers can meet on one key during a glissando.
+  const lift = (id: number) => {
+    const cur = pointerKey.get(id);
+    if (!cur) return;
+    pointerKey.delete(id);
+    for (const other of pointerKey.values()) if (other.midi === cur.midi) return;
+    audio.noteOff(cur.midi, 'mouse');
+  };
   kb.addEventListener('pointerdown', (e) => {
     const hit = keyAt(e.clientX, e.clientY);
     if (!hit) return;
@@ -216,18 +224,14 @@ export function createKeyboard(): KeyboardHandle {
     if (!cur) return;
     const hit = keyAt(e.clientX, e.clientY);
     if (!hit || hit.midi === cur.midi) return;
-    audio.noteOff(cur.midi, 'mouse');
+    lift(e.pointerId);
     const next = { midi: hit.midi, vel: cur.vel };
     pointerKey.set(e.pointerId, next);
     // (a key reached by a drag: on the harp a string of a glissando, whatever its pedal makes of it)
     audio.noteOn(next.midi, next.vel, 'mouse', true);
   });
-  const end = (e: PointerEvent) => {
-    const cur = pointerKey.get(e.pointerId);
-    if (!cur) return;
-    pointerKey.delete(e.pointerId);
-    audio.noteOff(cur.midi, 'mouse');
-  };
+  const end = (e: PointerEvent) => lift(e.pointerId);
+  window.addEventListener('blur', () => pointerKey.forEach((_, id) => lift(id)));
   kb.addEventListener('pointerup', end);
   kb.addEventListener('pointercancel', end);
   kb.addEventListener('lostpointercapture', end);
@@ -352,23 +356,35 @@ export class ComputerKeys {
     for (const [code, off] of Object.entries(ComputerKeys.MAP)) m.set(this.base + off, ComputerKeys.LABEL[code]);
     return m;
   }
+  private pedals = new Set<string>();
   private down(e: KeyboardEvent): void {
+    if (e.defaultPrevented || e.isComposing || document.documentElement.dataset.route !== 'stage') return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') && (t as HTMLInputElement).type !== 'range') return;
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || t?.isContentEditable) return;
     if (e.code === 'Space') {
+      if (t?.closest('button, [role="button"]')) return;
       e.preventDefault();
-      if (!e.repeat) audio.sustain(1);
+      if (!e.repeat) {
+        this.pedals.add(e.code);
+        audio.sustain(1);
+      }
       return;
     }
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-      if (!e.repeat) audio.soft(1);
+      if (!e.repeat) {
+        this.pedals.add(e.code);
+        audio.soft(1);
+      }
       return;
     }
     // the middle pedal (a grand's sostenuto, an upright's muffler): B, beside the octave and
     // velocity keys, clear of the note rows
     if (e.code === 'KeyB') {
-      if (!e.repeat) audio.sostenuto(1);
+      if (!e.repeat) {
+        this.pedals.add(e.code);
+        audio.sostenuto(1);
+      }
       return;
     }
     if (e.repeat) {
@@ -389,19 +405,14 @@ export class ComputerKeys {
     this.held.set(e.code, midi);
     audio.noteOn(midi, this.velocity, 'keys');
   }
+  private liftPedal(code: string): void {
+    if (!this.pedals.delete(code)) return;
+    if (code === 'Space') audio.sustain(0);
+    else if (code === 'KeyB') audio.sostenuto(0);
+    else if (!this.pedals.has('ShiftLeft') && !this.pedals.has('ShiftRight')) audio.soft(0);
+  }
   private up(e: KeyboardEvent): void {
-    if (e.code === 'Space') {
-      audio.sustain(0);
-      return;
-    }
-    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-      audio.soft(0);
-      return;
-    }
-    if (e.code === 'KeyB') {
-      audio.sostenuto(0);
-      return;
-    }
+    this.liftPedal(e.code);
     const midi = this.held.get(e.code);
     if (midi === undefined) return;
     this.held.delete(e.code);
@@ -410,8 +421,7 @@ export class ComputerKeys {
   private releaseAll(): void {
     for (const midi of this.held.values()) audio.noteOff(midi, 'keys');
     this.held.clear();
-    audio.sustain(0);
-    audio.soft(0);
+    this.pedals.forEach((code) => this.liftPedal(code));
   }
   private vel(d: number): void {
     this.velocity = Math.min(127, Math.max(10, this.velocity + d));

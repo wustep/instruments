@@ -212,6 +212,8 @@ export class PianoCore {
   private strikeLatest: StrikeRecord | null = null;
   private modeAmps = new Float32Array(0);
   private outGain = 1;
+  private gainNow = 1;
+  private gainFrames = 0;
   /** CPU guard: set by host to shed sympathetic strings under load */
   sympatheticAllowed = true;
 
@@ -264,13 +266,16 @@ export class PianoCore {
 
   private updatePost(): void {
     const eq = [...this.cal.eq, ...this.design.eq];
-    this.eq.set(buildEq(eq, this.calTilt(), this.dry ? 1 : this.params.lid, this.fs));
+    const ramp = this.frame && !this.dry ? Math.round(0.01 * this.fs) : 0;
+    this.eq.set(buildEq(eq, this.calTilt(), this.dry ? 1 : this.params.lid, this.fs), ramp);
     // high-frequency board path: gentle high-pass so the modal path owns the lows
     this.hfEq.set([biquadHighpass(this.cal.hfCross, 0.6, this.fs)]);
     this.room.configure(this.params.room, this.params.seat);
     // calibration renders (dry) match the reference recording's level; live playback adds
     // make-up gain (the limiter catches loud chords)
     this.outGain = this.cal.outputGain * this.params.volume * (this.dry ? 1 : Math.pow(10, PLAYBACK_GAIN_DB / 20));
+    this.gainFrames = ramp;
+    if (!ramp) this.gainNow = this.outGain;
   }
 
   private calTilt(): [number, number] {
@@ -876,11 +881,16 @@ export class PianoCore {
     }
     this.hfEq.process(hL, hR, Bk);
     this.diffuser.process(hL, hR, Bk);
-    const g = this.outGain;
+    let g = this.gainNow;
     for (let t = 0; t < Bk; t++) {
+      if (this.gainFrames > 0) {
+        g += (this.outGain - g) / this.gainFrames;
+        this.gainFrames--;
+      }
       oL[t] = (oL[t] + hL[t]) * g;
       oR[t] = (oR[t] + hR[t]) * g;
     }
+    this.gainNow = g;
     this.eq.process(oL, oR, Bk);
     if (!this.dry) {
       const room = this.params.room;

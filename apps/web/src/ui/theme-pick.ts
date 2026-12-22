@@ -6,7 +6,7 @@
 // lines and the 3D world change together, and the pick shuts.
 
 import { THEMES, onTheme, setTheme, theme, type Theme } from '../themes/index.ts';
-import { h } from './dom.ts';
+import { h, menuKeys } from './dom.ts';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const svg = (tag: string, attrs: Record<string, string | number>): SVGElement => {
@@ -73,16 +73,7 @@ export function themePick(): HTMLElement {
       return b;
     });
     menu = h('div', { class: 'sheet-menu theme-menu', role: 'menu', 'aria-label': 'Theme' }, ...items);
-    menu.addEventListener('keydown', (e) => {
-      const i = items.indexOf(document.activeElement as HTMLButtonElement);
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        close(true);
-      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
-      } else if (e.key === 'Tab') close();
-    });
+    menuKeys(menu, items, () => close(true));
     document.body.append(menu);
     place();
     btn.setAttribute('aria-expanded', 'true');

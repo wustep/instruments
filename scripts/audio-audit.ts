@@ -44,9 +44,10 @@ interface Who {
 const WHO: Who[] = [
   { name: 'grand', instrument: 'piano', preset: 'grand', lo: 21, hi: 108, poly: 88 },
   { name: 'upright', instrument: 'piano', preset: 'upright', lo: 21, hi: 108, poly: 88 },
-  ...(['violin', 'viola', 'cello', 'bass'] as const).map((id) => ({ name: id, instrument: id, lo: eng.INSTRUMENT_INFO[id].lo, hi: eng.INSTRUMENT_INFO[id].hi, poly: 4 })),
-  ...(['flute', 'oboe', 'clarinet', 'bassoon', 'horn', 'trumpet', 'trombone'] as const).map((id) => ({ name: id, instrument: id, lo: eng.INSTRUMENT_INFO[id].lo, hi: eng.INSTRUMENT_INFO[id].hi, poly: 1 })),
-  { name: 'timpani', instrument: 'timpani', lo: 36, hi: 57, poly: 4 },
+  ...eng.INSTRUMENT_IDS.filter((id) => id !== 'piano').map((id) => ({
+    name: id, instrument: id, lo: eng.INSTRUMENT_INFO[id].lo, hi: eng.INSTRUMENT_INFO[id].hi,
+    poly: eng.isMono(id) ? 1 : 4, // test at least four sounding notes together
+  })),
 ];
 
 /** the stimuli for one instrument: name → [events, seconds] */

@@ -33,7 +33,7 @@ header.top {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: max(var(--gutter, 28px), 22px);
+  width: max(var(--gutter, 28px), 24px);
   height: 28px;
   padding: 0;
   border: 0;
@@ -72,7 +72,7 @@ header.top {
    the corner, the bar's height. */
 @media (max-width: 760px) {
   header.top nav.links {
-    margin-right: 6px;
+    margin-right: 10px;
   }
   .theme-btn {
     height: 100%;
@@ -94,4 +94,52 @@ header.top {
   content: '';
   position: absolute;
   inset: -9px -3px;
+}
+
+/* Let the whole player row take a seek without thickening the hairline. */
+.player .pl-bar::before {
+  inset: -13px 0;
+}
+.player .pl-bar:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+@media (pointer: coarse) {
+  .player .pl-bar::before {
+    inset: -17px 0;
+  }
+  .notes .toc button {
+    min-height: 44px;
+  }
+}
+
+/* Seven 36px controls share the row with the seek bar on a loaded score.
+   Give up the gaps first so the file button stays on the screen. */
+@media (max-width: 400px) {
+  .player:not(.idle) .pl-row {
+    gap: clamp(0px, (100vw - 348px) / 7, 6px);
+  }
+  .player .pl-bar {
+    min-width: clamp(28px, 100vw - 292px, 56px);
+  }
+}
+@media (max-width: 760px) {
+  /* The sign's extra reach comes out of the flexible space before the lamp. */
+  header.top .spacer {
+    margin-right: -4px;
+  }
+}
+@media (max-width: 350px) {
+  header.top .spacer {
+    display: none;
+  }
+  :root[data-ensemble] .fallboard {
+    gap: 4px;
+  }
+  :root[data-ensemble] .fallboard .pedal {
+    width: 40px;
+  }
+  :root[data-ensemble] .fallboard .oct-btn {
+    width: 34px;
+  }
 }

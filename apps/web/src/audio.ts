@@ -235,7 +235,7 @@ class AudioApp {
       return;
     }
     // a failed start (or a crashed engine) is retried here, inside a gesture, never on a timer
-    if (this.status === 'error') {
+    if (this.status === 'error' || this.ctx.state === 'closed') {
       this.restart();
       return;
     }
@@ -253,6 +253,14 @@ class AudioApp {
     this.attempt++;
     const old = this.piano;
     this.piano = null;
+    if (old) {
+      const { sustainValue, softValue, middleValue } = this;
+      this.queue.push((p) => {
+        if (sustainValue) p.sustain(sustainValue);
+        if (softValue) p.softPedal(softValue);
+        if (middleValue) p.sostenuto(middleValue);
+      });
+    }
     this.soundingKnown = false;
     this.starting = null;
     try {
@@ -318,15 +326,20 @@ class AudioApp {
       }, 3000);
       // (the designs of the piano it starts as: the upright's own on /piano/upright, where the grand's
       // left the audio thread to design the upright's strings itself)
-      const designs = await fetchDesigns(ctx.sampleRate, (this.instrument === 'piano' && shippedFor(this.preset)) || 'grand');
-      if (!live()) return;
-      diag('filter designs', designs ? `${designs.length} shipped for ${ctx.sampleRate} Hz` : `none for ${ctx.sampleRate} Hz: designing in the page`);
       // the engine is returned as soon as its node exists; "started" is the context running and
       // the audio thread's first report, not a round trip that some WebKit builds hold back
-      const piano = await withTimeout(createInstrument(ctx, { instrument: this.instrument, preset: this.preset, designs, processorUrl, onStep: (st, d) => diag(st, d), waitReady: false }), 15000, 'the sound engine did not load within 15 s');
-      if (!live()) {
+      let piano: Piano;
+      for (;;) {
+        const { instrument, preset } = this;
+        const designs = await fetchDesigns(ctx.sampleRate, (instrument === 'piano' && shippedFor(preset)) || 'grand');
+        if (!live()) return;
+        if (instrument !== this.instrument || preset !== this.preset) continue;
+        diag('filter designs', designs ? `${designs.length} shipped for ${ctx.sampleRate} Hz` : `none for ${ctx.sampleRate} Hz: designing in the page`);
+        piano = await withTimeout(createInstrument(ctx, { instrument, preset, designs, processorUrl, onStep: (st, d) => diag(st, d), waitReady: false }), 15000, 'the sound engine did not load within 15 s');
+        if (live() && instrument === this.instrument && preset === this.preset) break;
+        // The selection can change while the browser loads the worklet module.
         piano.dispose();
-        return;
+        if (!live()) return;
       }
       this.piano = piano;
       if (this.fileVolume !== 1) piano.setParams({ volume: this.fileVolume });
@@ -385,9 +398,8 @@ class AudioApp {
       this.error = '';
       showState();
       this.keysChanged.emit(piano.keys);
-      if (this.sustainValue) piano.sustain(this.sustainValue);
-      if (this.softValue) piano.softPedal(this.softValue);
-      if (this.middleValue) piano.sostenuto(this.middleValue);
+      // Pedal edges must be interleaved with strikes. In particular, sostenuto
+      // catches only the keys that were down at the instant it was pressed.
       const q = this.queue;
       this.queue = [];
       for (const fn of q) fn(piano);
@@ -473,12 +485,14 @@ class AudioApp {
 
   sustain(v: number): void {
     this.sustainValue = v;
-    this.piano?.sustain(v);
+    if (this.piano) this.piano.sustain(v);
+    else this.queue.push((p) => p.sustain(v));
     this.route?.pedal('sustain', v);
   }
   soft(v: number): void {
     this.softValue = v;
-    this.piano?.softPedal(v);
+    if (this.piano) this.piano.softPedal(v);
+    else this.queue.push((p) => p.softPedal(v));
     this.route?.pedal('soft', v);
   }
   sostenuto(v: number): void {
@@ -639,7 +653,7 @@ class AudioApp {
     this.presetSettled = !piano
       ? Promise.resolve()
       : (shipped && this.ctx ? fetchDesigns(this.ctx.sampleRate, shipped) : Promise.resolve(null)).then((d) => {
-          if (this.preset !== id || this.piano !== piano) return;
+          if (this.preset !== id || this.piano !== piano || this.instrument !== 'piano') return;
           if (d) piano.addDesigns(d);
           return piano.setPreset(id);
         });
@@ -659,7 +673,9 @@ class AudioApp {
     for (const m of [...this.down.keys()]) this.notes.emit({ midi: m, velocity: 0, on: false, source: 'keys' });
     this.down.clear();
     if (this.piano) {
-      await this.piano.setInstrument(id);
+      const piano = this.piano;
+      await piano.setInstrument(id, this.preset);
+      if (piano !== this.piano || id !== this.instrument) return;
       this.keysChanged.emit(this.piano.keys);
     }
     this.instrumentChanged.emit(id);
@@ -717,8 +733,14 @@ class AudioApp {
     const h = this.midiHeld.get(id);
     this.midiHeld.delete(id);
     if (!h) return;
-    for (const m of h.notes) this.noteOff(m, 'midi');
+    for (const m of h.notes) this.releaseMidiKey(m);
     if (h.touched) this.resetMidiControllers();
+  }
+
+  /** MIDI inputs share a key. A release or unplug lifts it only after the last player does. */
+  private releaseMidiKey(m: number): void {
+    for (const h of this.midiHeld.values()) if (h.notes.has(m)) return;
+    this.noteOff(m, 'midi');
   }
 
   private resetMidiControllers(): void {
@@ -747,7 +769,7 @@ class AudioApp {
     if (st >= 0x80 && st <= 0xe0) this.midiActivity.emit();
     if (!this.piano && (st === 0x90 || st === 0xb0)) void this.start();
     if (st === 0x90 && d2 > 0) this.noteOn(d1, d2, 'midi');
-    else if (st === 0x80 || (st === 0x90 && d2 === 0)) this.noteOff(d1, 'midi');
+    else if (st === 0x80 || (st === 0x90 && d2 === 0)) this.releaseMidiKey(d1);
     else if (st === 0xb0) {
       // CC64 sustain (continuous, half-pedal), CC67 una corda, CC66 sostenuto;
       // CC1 mod wheel / CC2 breath / CC11 expression: bow pressure or breath
@@ -759,8 +781,10 @@ class AudioApp {
       else if (d1 === 123 || d1 === 120) {
         // The solo engine is disconnected in Orchestra. Release this input's
         // keys through their original routes, including octave moves and splits.
-        for (const m of held.notes) this.noteOff(m, 'midi');
-        held.notes.clear();
+        for (const m of held.notes) {
+          held.notes.delete(m);
+          this.releaseMidiKey(m);
+        }
         // All Notes Off behaves like lifting the keys. All Sound Off
         // also damps notes already released under either holding pedal.
         if (d1 === 120) {
