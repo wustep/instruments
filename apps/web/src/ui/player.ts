@@ -62,8 +62,8 @@ function lineupGlyphs(voices: Voice[]): HTMLElement {
     return row;
   }
   row.classList.add('sm-many');
-  // (more kinds than one row of the item holds, thirteen: two rows of eight, "Pass It On"'s sixteen as winds
-  // and brass over percussion, harp, piano and strings)
+  // (more than thirteen kinds, "Pass It On"'s sixteen and "Falsework"'s: a theme that sets them beside the
+  // composer's name may give them two rows on a narrow phone)
   if (new Set(voices).size > 13) row.classList.add('sm-two');
   for (let i = 0; i < voices.length; ) {
     let j = i;
@@ -309,8 +309,8 @@ export class MidiPlayer {
       });
       return b;
     });
-    // (the typesettings are Mutopia's; Toward Morning, Everything So Far, Pass It On, After You, Seeds and Soundings are this project's own, CC0)
-    const credit = h('a', { class: 'sm-credit', href: '/notes', 'data-route': 'notes' }, 'public domain · Mutopia, Fable 5.2, GPT-6.3 Astra');
+    // (the typesettings are Mutopia's; Toward Morning, Everything So Far, Pass It On, After You, Seeds, Soundings and Falsework are this project's own, CC0)
+    const credit = h('a', { class: 'sm-credit', href: '/notes', 'data-route': 'notes' }, 'public domain · Mutopia, Fable, Astra, Opus');
     credit.addEventListener('click', () => this.closePieces());
     const m = h('div', { class: 'score-menu', role: 'menu', 'aria-label': 'Pieces' }, ...items, credit);
     menuKeys(m, [...items, credit], () => this.closePieces(true));

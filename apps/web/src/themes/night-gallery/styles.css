@@ -2317,12 +2317,12 @@ body > .tip {
   width: 15px;
   height: 17px;
 }
-/* (sixteen kinds, "Pass It On"'s, are one line too in a menu 356 px wide; a phone under 370 px has no room
-   for them beside the composer's name: two rows of eight there) */
+/* (sixteen kinds, "Pass It On"'s and "Falsework"'s, are one line too in a menu 356 px wide; a phone under 370 px
+   has no room for them beside the composer's name: two rows of eight there, with room for two counts in one) */
 @media (max-width: 369px) {
   .sm-two {
     flex-wrap: wrap;
-    max-width: 136px;
+    max-width: 143px;
     row-gap: 4px;
   }
 }

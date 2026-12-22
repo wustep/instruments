@@ -2097,7 +2097,7 @@ figure[title] {
   z-index: 7;
   display: flex;
   flex-direction: column;
-  min-width: 220px;
+  min-width: 284px;
   padding: 4px;
   border: 1px solid var(--rule-2);
   border-radius: 6px;
@@ -2149,8 +2149,9 @@ figure[title] {
   height: 20px;
   stroke: var(--ink-2);
 }
-/* a large orchestra: each kind once, its count over its shoulder (thirteen kinds, "Toward Morning"'s,
-   are 13 × 15 + 12 px: inside the item's 210 px; at 17 px the row came through the menu's border) */
+/* a large orchestra: each kind once, its count over its shoulder, in one row however many (the most, sixteen
+   kinds, "Pass It On"'s and "Falsework"'s, are 16 × 16 px: the menu is at least that wide, and a phone 320 px
+   wide holds it) */
 .sm-many .sm-v {
   position: relative;
   display: inline-flex;
@@ -2159,12 +2160,6 @@ figure[title] {
 .sm-many .glyph {
   width: 15px;
   height: 17px;
-}
-/* more kinds than a row holds (sixteen, "Pass It On"'s): two rows of eight, 8 × 15 + 8 px */
-.sm-two {
-  flex-wrap: wrap;
-  max-width: 130px;
-  row-gap: 3px;
 }
 .sm-n {
   position: absolute;
