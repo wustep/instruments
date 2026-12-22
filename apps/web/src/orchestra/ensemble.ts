@@ -63,6 +63,8 @@ export interface PartLive {
   /** where it sits, and is heard from (seats.ts): x across, z upstage, metres */
   seat: [number, number] | null;
   engine: Piano | null;
+  /** Live keystrokes received while this seat's worklet is starting. */
+  pendingKeys?: ((engine: Piano) => void)[];
   /** the engine's latest visual frame, and the piano's last hammer strike */
   frame: VisualFrame | null;
   strike: VisualFrame['strike'];
@@ -427,6 +429,7 @@ class Ensemble implements Route {
   /** a part lets go of every note it holds or has been sent */
   private dropNotes(p: PartLive): void {
     p.epoch++;
+    p.pendingKeys = undefined;
     p.engine?.clearScheduled();
     p.engine?.allNotesOff();
     // its dynamics at rest (the player takes them up again from where the file is)
@@ -512,7 +515,7 @@ class Ensemble implements Route {
     }
     if (audio.analyser) this.limiter!.connect(audio.analyser);
     this.applyGain();
-    const designs = this.parts.some((p) => isKeyboard(p.voice) && !p.engine) ? await fetchDesigns(ctx.sampleRate) : null;
+    const designs = this.parts.some((p) => p.voice === 'grand' && !p.engine) ? await fetchDesigns(ctx.sampleRate) : null;
     // (an upright's own, shipped: each upright's engine used to design them in the page)
     const uprights = this.parts.some((p) => VOICE_INFO[p.voice].preset === 'upright' && !p.engine) ? await fetchDesigns(ctx.sampleRate, 'upright') : null;
     await Promise.all(
@@ -520,7 +523,7 @@ class Ensemble implements Route {
         if (p.engine) return;
         const info = VOICE_INFO[p.voice];
         const pianos = this.parts.filter((q) => isKeyboard(q.voice)).length;
-        const e = await createInstrument(ctx, { instrument: info.instrument, preset: 'grand', designs: info.instrument === 'piano' ? designs : null, processorUrl, waitReady: false, maxVoices: pianoVoices(pianos), player: p.player });
+        const e = await createInstrument(ctx, { instrument: info.instrument, preset: info.preset, designs: info.preset === 'upright' ? uprights : info.preset === 'grand' ? designs : null, processorUrl, waitReady: false, maxVoices: pianoVoices(pianos), player: p.player });
         if (my !== this.gen || !this.parts.includes(p) || p.engine) {
           e.dispose();
           return;
@@ -529,19 +532,15 @@ class Ensemble implements Route {
         e.connect(this.bus!);
         e.setParams({ bus: this.busNow });
         if (p.trim !== undefined && p.trim !== 1) e.setParams({ volume: p.trim });
-        if (info.preset === 'upright') {
-          if (uprights) e.addDesigns(uprights);
-          void e.setPreset('upright');
-        }
-        // its seat (after the preset: a piano's preset sets its params)
         if (p.seat) e.setParams({ seat: p.seat });
         if (p.size) e.setParams({ size: p.size });
         this.applyVoices();
         // the ensemble's room: the stage's reverb setting, the grand's lid as the single grand has it
         const room = (audio.piano?.params as Record<string, unknown> | undefined)?.room;
         if (typeof room === 'number') e.setParams({ room });
-        // the pedals or bend the hand holds, if the keys play it
         if (this.handParts().includes(p)) this.handOn(p);
+        for (const play of p.pendingKeys ?? []) play(e);
+        p.pendingKeys = undefined;
         p.unsubs.push(
           e.onVisual((v) => {
             p.frame = v;
@@ -563,6 +562,18 @@ class Ensemble implements Route {
     if (this.watching) return;
     this.watching = true;
     audio.state.on((s) => {
+      // The gesture that replaces a closed context can itself be a note.
+      // Detach the dead seats now so that note waits for the new worklets.
+      if (s === 'starting' && this.bus?.context.state === 'closed') {
+        this.gen++;
+        for (const p of this.parts) {
+          this.disposePart(p);
+          p.frame = null;
+        }
+        this.bus.disconnect();
+        this.limiter?.disconnect();
+        this.bus = this.limiter = null;
+      }
       this.muteSolo();
       // the sound started (a gesture) with the ensemble already on: its engines now
       if (s === 'running' && this.active && !this.making && this.parts.some((p) => !p.engine)) void this.ensureEngines();
@@ -747,7 +758,15 @@ class Ensemble implements Route {
       const p = this.parts[t.part];
       const key = `${t.part}:${t.pitch}`;
       this.liveCount.set(key, (this.liveCount.get(key) ?? 0) + 1);
-      p.engine?.noteOn(t.pitch, vel);
+      if (p.engine) p.engine.noteOn(t.pitch, vel);
+      else {
+        if (!p.pendingKeys) {
+          // Capture the pedals at the first strike, then replay subsequent edges in order.
+          p.pendingKeys = [];
+          this.handPedals(p);
+        }
+        p.pendingKeys.push((e) => e.noteOn(t.pitch, vel));
+      }
       this.mark(p, t.pitch, vel, true);
     }
   }
@@ -764,7 +783,9 @@ class Ensemble implements Route {
         continue;
       }
       this.liveCount.delete(key);
-      this.parts[x.part]?.engine?.noteOff(x.pitch);
+      const p = this.parts[x.part];
+      if (p?.engine) p.engine.noteOff(x.pitch);
+      else p?.pendingKeys?.push((e) => e.noteOff(x.pitch));
       this.mark(this.parts[x.part], x.pitch, 0, false);
     }
   }
@@ -801,10 +822,11 @@ class Ensemble implements Route {
     for (const p of this.handParts()) if (!isKeyboard(p.voice)) p.engine?.bend(st);
   }
   private pedalTo(p: PartLive, kind: 'sustain' | 'soft' | 'sostenuto', v: number): void {
-    if (kind === 'sustain') {
-      p.engine?.sustain(v);
-      p.sustain = v;
-    } else if (isKeyboard(p.voice)) kind === 'soft' ? p.engine?.softPedal(v) : p.engine?.sostenuto(v);
+    if (kind === 'sustain') p.sustain = v;
+    else if (!isKeyboard(p.voice)) return;
+    const method = kind === 'soft' ? 'softPedal' : kind;
+    if (p.engine) p.engine[method](v);
+    else p.pendingKeys?.push((e) => e[method](v));
   }
   private handParts(): PartLive[] {
     return keyParts(this.keys, this.parts.length).map((k) => this.parts[k]);
@@ -826,12 +848,16 @@ class Ensemble implements Route {
   }
   private handOn(p: PartLive): void {
     const h = this.hand;
-    if (h.sustain) this.pedalTo(p, 'sustain', h.sustain);
-    if (h.soft) this.pedalTo(p, 'soft', h.soft);
-    if (h.sostenuto) this.pedalTo(p, 'sostenuto', h.sostenuto);
+    if (!p.engine || !p.pendingKeys) this.handPedals(p);
     if (isKeyboard(p.voice)) return;
     if (h.bend) p.engine?.bend(h.bend);
     for (const [cc, v] of h.cc) p.engine?.control(cc, v);
+  }
+  private handPedals(p: PartLive): void {
+    const h = this.hand;
+    if (h.sustain) this.pedalTo(p, 'sustain', h.sustain);
+    if (h.soft) this.pedalTo(p, 'soft', h.soft);
+    if (h.sostenuto) this.pedalTo(p, 'sostenuto', h.sostenuto);
   }
   setParams(q: Record<string, unknown>): void {
     for (const p of this.parts) p.engine?.setParams(q);

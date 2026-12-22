@@ -57,7 +57,7 @@ const TAIL_FADE_S = 0.03;
 const TAILS_MAX = 2;
 
 /** the events that let go (a key up, a pedal): never forgotten once they are due */
-const LETS_GO = new Set(['noteOff', 'sustain', 'sostenuto', 'soft', 'allNotesOff']);
+const LETS_GO = new Set(['noteOff', 'sustain', 'sostenuto', 'soft', 'allNotesOff', 'control']);
 
 class InstrumentProcessor extends AudioWorkletProcessor {
   private core: Core;
@@ -74,7 +74,8 @@ class InstrumentProcessor extends AudioWorkletProcessor {
   /** this instrument's own ceiling: the piano's is the requested polyphony, a wind's is one voice */
   private coreMaxVoices = 0;
   private lastStrikeSerial = 0;
-  private frameOffset = 0;
+  // Timed events can arrive before the first process() of a new orchestra seat.
+  private frameOffset = currentFrame;
   /** the instrument could not be built; output silence */
   private failed = false;
   /** Done with: the main thread has disposed of the engine. Nothing more is rendered and process() says
@@ -121,7 +122,7 @@ class InstrumentProcessor extends AudioWorkletProcessor {
     } catch (err) {
       // never fail silently: tell the main thread why, then output silence
       this.failed = true;
-      this.post({ type: 'error', message: `the ${o.instrument ?? 'piano'} could not be built at ${sampleRate} Hz: ${String((err as Error)?.message ?? err)}` });
+      this.post({ type: 'error', fatal: true, message: `the ${o.instrument ?? 'piano'} could not be built at ${sampleRate} Hz: ${String((err as Error)?.message ?? err)}` });
       this.core = null as unknown as Core;
       this.baseMaxVoices = o.maxVoices ?? 64;
       this.adaptive = false;
@@ -144,7 +145,7 @@ class InstrumentProcessor extends AudioWorkletProcessor {
   }
 
   private onMessage(m: ToProcessor): void {
-    if (this.failed || this.gone) return;
+    if (this.gone || (this.failed && m.type !== 'dispose')) return;
     switch (m.type) {
       case 'dispose':
         this.gone = true;
@@ -174,8 +175,7 @@ class InstrumentProcessor extends AudioWorkletProcessor {
         break;
       }
       case 'preset':
-        if (this.core.id === 'piano') {
-          this.changePiano(m.preset);
+        if (this.core.id === 'piano' && this.changePiano(m.preset)) {
           this.post({ type: 'preset', instrument: 'piano', preset: m.preset, params: this.core.params as Record<string, unknown>, modeFreqs: Array.from(this.core.modeFrequencies), keys: this.core.keySummary() });
         }
         break;
@@ -245,16 +245,16 @@ class InstrumentProcessor extends AudioWorkletProcessor {
    * it has, lets each go where its key is let go, and rings out through its own soundboard and room,
    * added to the output until it has died away. Nothing sounding: the same as before, a new piano.
    */
-  private changePiano(preset: string): void {
+  private changePiano(preset: string): boolean {
     const d = PRESETS[preset];
-    if (!d) return;
+    if (!d) return false;
     const old = this.core as unknown as PianoCore;
     let next: PianoCore;
     try {
       next = createCore({ sampleRate, instrument: 'piano', preset, params: { ...old.params, ...d.defaults }, maxVoices: this.baseMaxVoices, designs: [...this.designs.values()], player: this.player, bus: this.bus }) as unknown as PianoCore;
     } catch (err) {
       this.post({ type: 'error', message: `the ${preset} piano could not be built at ${sampleRate} Hz: ${String((err as Error)?.message ?? err)}` });
-      return;
+      return false;
     }
     old.handOver(next);
     // (the polyphony the load has it at: the new piano starts no heavier)
@@ -268,6 +268,7 @@ class InstrumentProcessor extends AudioWorkletProcessor {
     for (let i = 0; i < this.tails.length - TAILS_MAX; i++) if (this.tails[i].fade < 0) this.tails[i].fade = fade;
     if (!this.sumLimiter) this.sumLimiter = new Limiter(sampleRate);
     this.sumLimiter.bus = this.bus;
+    return true;
   }
 
   /** the pianos still ringing after a change of piano, added to the output; each is dropped when it has
@@ -344,7 +345,7 @@ class InstrumentProcessor extends AudioWorkletProcessor {
       // quiet with nothing on screen, or throw again on every quantum)
       this.failed = true;
       for (const c of out) c.fill(0);
-      this.post({ type: 'error', message: `the sound engine stopped: ${String((err as Error)?.message ?? err)}` });
+      this.post({ type: 'error', fatal: true, message: `the sound engine stopped: ${String((err as Error)?.message ?? err)}` });
       return true;
     }
     const dt = clock() - t0;

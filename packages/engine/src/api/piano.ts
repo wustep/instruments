@@ -89,7 +89,7 @@ export interface Piano {
    *  change that needs them, so that nothing is designed in the page (setPreset finds none missing). */
   addDesigns(entries: DesignEntry[]): void;
   /** switch the instrument hosted by this node (silences it); resolves when ready */
-  setInstrument(id: InstrumentId): Promise<void>;
+  setInstrument(id: InstrumentId, preset?: string): Promise<void>;
   /** continuous controller (0..1): 1 / 2 / 11 = bow pressure (strings) or breath (flute) */
   control(cc: number, value: number, time?: number): void;
   /** pitch bend in semitones (strings and flute) */
@@ -209,7 +209,16 @@ export async function createPiano(ctx: BaseAudioContext, opts: PianoOptions = {}
   const keySubs = new Set<(k: KeySummary[]) => void>();
   const errorSubs = new Set<(m: string) => void>();
   let started = false;
-  let presetWaiter: (() => void) | null = null;
+  // Worklet replies arrive in send order. Each switch owns its own completion,
+  // including switches overtaken before their filter designs arrive.
+  const switches: (() => void)[] = [];
+  let gen = 0;
+  let requested = instrument;
+  let sentInstrument = instrument;
+  const endSwitches = () => {
+    gen++;
+    switches.splice(0).forEach((done) => done());
+  };
 
   const state = {
     keys: [] as KeySummary[],
@@ -224,6 +233,7 @@ export async function createPiano(ctx: BaseAudioContext, opts: PianoOptions = {}
     // a constructor that throws, or a processor that crashes later, must not leave
     // the caller waiting for 'ready' forever
     node.onprocessorerror = (ev: Event) => {
+      endSwitches();
       const why = (ev as ErrorEvent).message ? `: ${(ev as ErrorEvent).message}` : '';
       if (!started) reject(new Error(`the sound engine crashed while starting${why}`));
       // after start-up a crash would otherwise be silence and nothing on screen
@@ -234,10 +244,9 @@ export async function createPiano(ctx: BaseAudioContext, opts: PianoOptions = {}
       switch (m.type) {
         case 'error':
           if (!started) reject(new Error(m.message));
-          errorSubs.forEach((cb) => cb(m.message));
-          // unblock a pending instrument/preset switch
-          presetWaiter?.();
-          presetWaiter = null;
+          else errorSubs.forEach((cb) => cb(m.message));
+          if (m.fatal) endSwitches();
+          else switches.shift()?.();
           break;
         case 'ready':
           state.keys = m.keys;
@@ -258,8 +267,7 @@ export async function createPiano(ctx: BaseAudioContext, opts: PianoOptions = {}
           state.instrument = m.instrument;
           if (m.instrument === 'piano' && m.preset) state.preset = m.preset;
           keySubs.forEach((cb) => cb(m.keys));
-          presetWaiter?.();
-          presetWaiter = null;
+          switches.shift()?.();
           break;
         case 'stats':
           statsSubs.forEach((cb) => cb(m));
@@ -293,12 +301,11 @@ export async function createPiano(ctx: BaseAudioContext, opts: PianoOptions = {}
   const send = (m: ToProcessor) => node.port.postMessage(m);
   // Filter redesigns (inharmonicity, decay, preset) are computed here, off the audio
   // thread, and handed to the worklet before the change is applied.
-  let gen = 0;
   const missingDesigns = (presetId: string, params: Partial<PianoParams>) => computeDesigns(presetId, params, fs, { yieldEvery: 3, skip: (k) => sent.has(k) });
-  const withDesigns = async (presetId: string, params: Partial<PianoParams>, then: () => void) => {
+  const withDesigns = async (presetId: string, params: Partial<PianoParams>, then: () => void, cancelled?: () => void) => {
     const my = ++gen;
     const entries = await missingDesigns(presetId, params);
-    if (my !== gen) return;
+    if (my !== gen) return cancelled?.();
     if (entries.length) send({ type: 'designs', entries });
     for (const e of entries) sent.add(e.key);
     then();
@@ -353,29 +360,34 @@ export async function createPiano(ctx: BaseAudioContext, opts: PianoOptions = {}
       const full = { ...state.params } as Partial<PianoParams>;
       void withDesigns(state.preset, full, () => send({ type: 'params', params: p }));
     },
-    setInstrument: (id) =>
-      new Promise<void>((resolve) => {
-        if (!INSTRUMENT_INFO[id]) return resolve();
+    setInstrument: (id, kind = state.preset) =>
+      new Promise<void>((resolve, reject) => {
+        if (!INSTRUMENT_INFO[id] || !PRESETS[kind]) return resolve();
+        requested = id;
         const go = () => {
-          presetWaiter = resolve;
-          send({ type: 'instrument', instrument: id, preset: state.preset });
+          sentInstrument = id;
+          switches.push(resolve);
+          send({ type: 'instrument', instrument: id, preset: kind });
         };
-        // the piano's filter designs are computed here, off the audio thread (the
-        // worklet keeps every design it has been sent, so usually nothing is missing)
-        if (id === 'piano') void withDesigns(state.preset, { ...DEFAULT_PARAMS, ...PRESETS[state.preset].defaults }, go);
-        else go();
+        if (id === 'piano') {
+          void withDesigns(kind, { ...DEFAULT_PARAMS, ...PRESETS[kind].defaults }, go, resolve).catch(reject);
+        } else {
+          gen++; // a piano still being designed must not replace this instrument
+          go();
+        }
       }),
     control: (cc, value, time) => ev({ type: 'control', cc, value }, time),
     bend: (semitones, time) => ev({ type: 'bend', value: semitones }, time),
     setPreset: (id) =>
-      new Promise<void>((resolve) => {
+      new Promise<void>((resolve, reject) => {
         const d = PRESETS[id];
-        if (!d) return resolve();
+        if (!d || requested !== 'piano') return resolve();
+        if (sentInstrument !== 'piano') return resolve(piano.setInstrument('piano', id));
         const next = { ...state.params, ...d.defaults };
         void withDesigns(id, next as Partial<PianoParams>, () => {
-          presetWaiter = resolve;
+          switches.push(resolve);
           send({ type: 'preset', preset: id });
-        });
+        }, resolve).catch(reject);
       }),
     addDesigns: (entries) => {
       const fresh = entries.filter((e) => !sent.has(e.key));
@@ -413,6 +425,7 @@ export async function createPiano(ctx: BaseAudioContext, opts: PianoOptions = {}
     disconnect: () => output.disconnect(),
     dispose: () => {
       // (the processor is told: a node only disconnected is rendered for ever, process() keeping it alive)
+      endSwitches();
       send({ type: 'dispose' });
       node.port.onmessage = null;
       node.disconnect();
